@@ -76,6 +76,12 @@ public sealed record CorrectionCardState
     /// <summary>The struck-through "before" fragment. Only meaningful in a change row.</summary>
     public string OriginalDisplay { get; private init; } = string.Empty;
 
+    /// <summary>
+    /// The rule of Russian this finding breaks, when it could be read from the change — see
+    /// <see cref="Rules.ErrorLessons"/>. Null for findings that carry a rule of their own.
+    /// </summary>
+    public Rules.ErrorCase? Lesson { get; private init; }
+
     /// <summary>The accented "after" fragment. Only meaningful in a change row.</summary>
     public string ReplacementDisplay { get; private init; } = string.Empty;
 
@@ -173,11 +179,16 @@ public sealed record CorrectionCardState
     /// because a card reading «Проверяем → Проверяем» with an apply action under it is a lie
     /// about the text whether or not the underlying strings happen to differ.</para>
     /// </remarks>
-    public static CorrectionCardState ForIssue(TextIssue issue)
+    public static CorrectionCardState ForIssue(TextIssue issue) => ForIssue(issue, text: null);
+
+    /// <param name="issue">The finding.</param>
+    /// <param name="text">The field's text, when known: an insertion is then shown in its words.</param>
+    public static CorrectionCardState ForIssue(TextIssue issue, string? text)
     {
         ArgumentNullException.ThrowIfNull(issue);
         var normalized = CorrectionPresentation.NormalizeForApply(issue);
-        var common = Common(normalized);
+        var lesson = Rules.ErrorLessons.Explain(normalized, text);
+        var common = Common(normalized) with { Lesson = lesson };
 
         if (CorrectionCardText.IsNoOpForDisplay(normalized))
         {
@@ -185,7 +196,7 @@ public sealed record CorrectionCardState
             {
                 Phase = CorrectionCardPhase.NoSuggestion,
                 Headline = NoSuggestionHeadline(normalized),
-                Explanation = NoSuggestionExplanation(normalized),
+                Explanation = lesson is null ? NoSuggestionExplanation(normalized) : CorrectionCardText.ExplanationFor(normalized, lesson),
             };
         }
 
@@ -193,9 +204,9 @@ public sealed record CorrectionCardState
         {
             Phase = CorrectionCardPhase.Result,
             HasChange = true,
-            OriginalDisplay = CorrectionCardText.OriginalDisplay(normalized),
-            ReplacementDisplay = CorrectionCardText.ReplacementDisplay(normalized),
-            Explanation = normalized.Explanation ?? string.Empty,
+            OriginalDisplay = CorrectionCardText.DisplayPair(normalized, text).Original,
+            ReplacementDisplay = CorrectionCardText.DisplayPair(normalized, text).Replacement,
+            Explanation = CorrectionCardText.ExplanationFor(normalized, lesson),
             PrimaryActionLabel = PrimaryLabel(normalized),
         };
     }

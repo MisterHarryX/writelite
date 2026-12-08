@@ -810,7 +810,7 @@ public sealed class QwenModelBackend : IAsyncDisposable
         // Deliberately *without* supersession — a Smart Action is something the user asked
         // for explicitly, and dropping it because a background analysis arrived behind it
         // would make the feature randomly do nothing.
-        var work = RunSerialisedCompletionAsync(messages, maxTokens, temperature);
+        var work = RunSerialisedCompletionAsync(messages, maxTokens, temperature, cancellationToken);
 
         var abandoned = await Task.WhenAny(work, WhenCancelled(cancellationToken)).ConfigureAwait(false);
         if (abandoned != work)
@@ -837,9 +837,23 @@ public sealed class QwenModelBackend : IAsyncDisposable
     private async Task<string?> RunSerialisedCompletionAsync(
         IReadOnlyList<(string Role, string Content)> messages,
         int maxTokens,
-        double temperature)
+        double temperature,
+        CancellationToken cancellationToken)
     {
+        // Not cancellable: whoever holds this gate owns returning the server's slot.
         await _inferenceGate.WaitAsync().ConfigureAwait(false);
+
+        // Cancelled while it waited for the slot: nobody will read the answer, so it must not
+        // cost the server anything. Without this check every abandoned background request
+        // (a continuation superseded by the next keystroke) still ran to completion later,
+        // keeping llama-server busy and queueing the user's explicit actions behind dead work.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            _inferenceGate.Release();
+            LocalAiDiagnostics.Technical("qwen-instruction-dropped", "reason=cancelled-while-queued");
+            return null;
+        }
+
         Interlocked.Increment(ref _activeRequests);
         try
         {

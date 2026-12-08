@@ -324,6 +324,10 @@ public sealed partial class PersonalStyleModel
         return true;
     }
 
+    /// <summary>How often, and on how many days, the user has written a word the dictionary does not know.</summary>
+    public (int Count, int Days) UnknownUsage(string word)
+        => Unknown.TryGetValue(Normalize(word), out var entry) ? (entry.Count, entry.Days) : (0, 0);
+
     /// <summary>Drops a word from the frequent-unknown list (it was added to the dictionary or dismissed).</summary>
     public bool ForgetUnknown(string word)
     {
@@ -471,9 +475,36 @@ public sealed partial class PersonalStyleModel
         };
         if (!accepted) return null;
 
-        var word = ApplyCasing(DisplayForm(best, bestEntry), prefix);
+        var word = ApplyCasing(DisplayForm(best, bestEntry), prefix) + PhraseAfter(best);
         var completion = word[prefix.Length..];
         return new WordPrediction(word, completion, Math.Round(confidence, 3), prefix.Length == 0);
+    }
+
+    /// <summary>Words the user nearly always writes next, added to a prediction as a phrase.</summary>
+    public const int MaxPhraseWords = 2;
+
+    /// <summary>
+    /// The words that follow <paramref name="word"/> in this user's writing so reliably that one
+    /// Tab should bring them too — «с уважением», «добрый день», «в течение дня». A next word joins
+    /// only when it has followed at least three times and in at least two cases out of three;
+    /// a phrase stops at the first word that does not.
+    /// </summary>
+    private string PhraseAfter(string word)
+    {
+        var phrase = new System.Text.StringBuilder();
+        var current = word;
+        for (var n = 0; n < MaxPhraseWords; n++)
+        {
+            if (!Bigrams.TryGetValue(current, out var next) || next.Count == 0) break;
+            var total = next.Values.Sum();
+            var (candidate, count) = next.MaxBy(p => p.Value);
+            if (count < 3 || count * 3 < total * 2) break;
+            if (candidate == SentenceStart || !Words.TryGetValue(candidate, out var entry)) break;
+            phrase.Append(' ').Append(DisplayForm(candidate, entry));
+            current = candidate;
+        }
+
+        return phrase.ToString();
     }
 
     /// <summary>Most-written vocabulary words starting with <paramref name="prefix"/>.</summary>

@@ -286,6 +286,21 @@ public sealed class CorrectionPopupWindow : Window
 
     /// <summary>Raised with an <c>IssueKindCatalog</c> id when the user switches a kind of remark off.</summary>
     public event EventHandler<string>? DisableKindRequested;
+
+    /// <summary>True when the card should suggest switching the issue's kind off.</summary>
+    public Func<TextIssue, bool>? MuteOffer { get; set; }
+
+    /// <summary>
+    /// «Режим обучения»: the card shows the rule behind each error — title, summary, example —
+    /// not only the short reason and the link. On by default.
+    /// </summary>
+    public static bool TeachingMode { get; set; } = true;
+
+    /// <summary>The error on the card explained by a rule, for the reference's «Ваш случай».</summary>
+    public WriteLite.Services.Rules.ErrorCase? CurrentCase { get; private set; }
+
+    /// <summary>The field's current text, so an insertion can be shown in its words; optional.</summary>
+    public Func<string?>? CurrentText { get; set; }
     public event EventHandler<TextIssue>? AddToDictionaryRequested;
 
     /// <summary>Raised when the user asks for the replacement on the clipboard instead.</summary>
@@ -435,10 +450,24 @@ public sealed class CorrectionPopupWindow : Window
         }
 
         _pendingPhysicalAnchor = physicalScreenAnchor;
-        Render(CorrectionCardState.ForIssue(issue));
+        Render(CorrectionCardState.ForIssue(issue, CurrentText?.Invoke()));
     }
 
     public void ShowIssue(TextIssue issue, Rect physicalScreenAnchor) => ShowForIssue(issue, physicalScreenAnchor);
+
+    /// <summary>True when a physical screen point (from the mouse hook) lands on this card.</summary>
+    public bool ContainsPhysicalPoint(System.Windows.Point physicalScreenPoint)
+    {
+        if (!IsVisible) return false;
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var bounds = new Rect(
+            Left * dpi.DpiScaleX,
+            Top * dpi.DpiScaleY,
+            Math.Max(ActualWidth, Width is double.NaN ? 0 : Width) * dpi.DpiScaleX,
+            Math.Max(ActualHeight, MinHeight) * dpi.DpiScaleY);
+        return bounds.Contains(physicalScreenPoint);
+    }
 
     /// <summary>Closes the card and voids every render still in flight for it.</summary>
     public void Dismiss()
@@ -471,6 +500,11 @@ public sealed class CorrectionPopupWindow : Window
         if (state.ShowChange)
         {
             RenderChange(state.OriginalDisplay, state.ReplacementDisplay);
+
+            // An insertion is shown in its words — nothing in them is being removed.
+            _original.TextDecorations = state.Issue is { } shown && CorrectionCardText.IsInsertion(shown)
+                ? null
+                : TextDecorations.Strikethrough;
         }
 
         _changeRow.Visibility = Show(state.ShowChange);
@@ -479,7 +513,8 @@ public sealed class CorrectionPopupWindow : Window
         _headline.Visibility = Show(state.ShowHeadline);
         _explanation.Text = state.Explanation;
         _explanation.Visibility = Show(state.ShowExplanation);
-        RenderRuleNote(state.ShowRuleNote ? RuleReference.Default.Find(state.Issue?.RuleId) : null, state.Explanation);
+        CurrentCase = state.ShowRuleNote ? state.Lesson : null;
+        RenderRuleNote(state.ShowRuleNote ? state.Lesson?.Lesson.ToEntry() ?? RuleReference.Default.Find(state.Issue?.RuleId) : null, state.Explanation);
         _progressLabel.Text = state.ProgressLabel;
         _progress.Visibility = Show(state.ShowProgress);
         _status.Text = state.StatusMessage;
@@ -494,6 +529,11 @@ public sealed class CorrectionPopupWindow : Window
         var kind = state.Issue is { } current ? WriteLite.Services.Rules.IssueKindCatalog.KindOf(current) : null;
         _muteKind.Visibility = Show(state.ShowIgnore && kind is not null);
         _muteKind.ToolTip = kind is null ? null : $"Отключить «{kind.Title}». Включить снова — в Настройках → Проверка.";
+
+        // The user has pushed this kind away again and again: say so, rather than leave the
+        // switch for them to find. The decision stays theirs.
+        var offer = state.ShowIgnore && state.Issue is { } offered && kind is not null && MuteOffer?.Invoke(offered) == true;
+        _muteKind.Content = offer ? "Вы часто пропускаете такие — скрыть их?" : "Не показывать такие";
         _footer.Visibility = Show(state.ShowDictionary || state.ShowIgnore);
 
         // Use a conservative provisional size before the first WPF measure.  The final
@@ -524,6 +564,17 @@ public sealed class CorrectionPopupWindow : Window
         _ruleId = rule?.RuleId;
         _ruleNote.Visibility = Show(rule is not null);
         if (rule is null) return;
+
+        // Outside «Режим обучения» the card stays short: the reason above, and the way into
+        // the reference — the rule itself is one click away rather than always on screen.
+        var full = TeachingMode;
+        _ruleTitle.Visibility = Show(full);
+        _ruleExample.Visibility = Show(full);
+        if (!full)
+        {
+            _ruleSummary.Visibility = Visibility.Collapsed;
+            return;
+        }
 
         _ruleTitle.Inlines.Clear();
         _ruleTitle.Inlines.Add(new Run(Strings.Corr_RuleLabel.ToUpperInvariant() + "  ")

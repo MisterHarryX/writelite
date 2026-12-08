@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private readonly DiagnosticsPage _diagnosticsPage = new();
     private readonly EditorPage _editorPage = new();
     private readonly ConverterPage _converterPage = new();
+    private readonly TranslatorPage _translatorPage = new();
     private readonly LocalEnginePage _localEnginePage = new();
     private readonly NotesPage _notesPage = new();
     private readonly MusicPage _musicPage = new();
@@ -132,6 +133,28 @@ public partial class MainWindow : Window
             NavPanel.IsChecked = true;
             _ = _editorPage.OpenFromShellAsync(path);
         };
+
+        // The editor and the translator likewise: a selection opens in the translator, and a
+        // translation goes back into the document at the caret.
+        _editorPage.OpenInTranslatorRequested += text =>
+        {
+            NavTranslator.IsChecked = true;
+            _translatorPage.Prefill(text);
+        };
+        _translatorPage.InsertIntoEditorRequested += text =>
+        {
+            NavPanel.IsChecked = true;
+            Dispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Loaded,
+                new Action(() => _editorPage.InsertTranslatedText(text)));
+        };
+    }
+
+    /// <summary>Gives the translator page and the editor the shared translation pipeline.</summary>
+    public void BindTranslation(WriteLite.Services.Translation.TranslationService translation)
+    {
+        _translatorPage.Bind(translation);
+        _editorPage.BindTranslation(translation);
     }
 
     /// <summary>The section on screen, for a crash record. Never throws and never null.</summary>
@@ -426,13 +449,23 @@ public partial class MainWindow : Window
     /// A rule the reference does not know still lands on the reference: the reader asked
     /// "why", and the list of rules is a better answer than nothing happening.
     /// </remarks>
-    public void OpenRule(string ruleId)
+    /// <summary>Shows or hides the editor's underlines with the pen menu's setting.</summary>
+    public void SetUnderlinesVisible(bool visible) => _editorPage.SetUnderlinesVisible(visible);
+
+    /// <summary>Gives the dictionary page the on-disk «История словаря».</summary>
+    public void BindDictionaryHistory(WriteLite.Services.Lexical.DictionarySearchHistory history)
+        => _dictionaryPage.SearchHistory = history;
+
+    /// <summary>Gives the reference «Мои частые ошибки».</summary>
+    public void BindMistakeLog(WriteLite.Services.Personal.PersonalMistakeLog log) => _rulesPage.BindMistakeLog(log);
+
+    public void OpenRule(string ruleId, WriteLite.Services.Rules.ErrorCase? errorCase = null)
     {
         NavRules.IsChecked = true;
 
         Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.Loaded,
-            new Action(() => _rulesPage.ShowRule(ruleId)));
+            new Action(() => _rulesPage.ShowRule(ruleId, errorCase)));
     }
 
     // ── Fullscreen ───────────────────────────────────────────────────────────
@@ -564,6 +597,7 @@ public partial class MainWindow : Window
         {
             "editor" => NavPanel,
             "converter" => NavConverter,
+            "translator" => NavTranslator,
             "notes" => NavNotes,
             "reading" => NavReading,
             "dictionary" => NavDictionary,
@@ -613,6 +647,11 @@ public partial class MainWindow : Window
             _converterPage.PrepareFor(_editorPage.CurrentDocumentPath);
             _converterPage.Reload();
             page = _converterPage;
+        }
+        else if (ReferenceEquals(item, NavTranslator))
+        {
+            _translatorPage.Refresh();
+            page = _translatorPage;
         }
         else if (ReferenceEquals(item, NavNotes))
         {

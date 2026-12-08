@@ -118,6 +118,31 @@
                         </MenuItem.Icon>
                     </MenuItem>
                     <Separator Style="{DynamicResource WlMenuSeparator}" />
+                    <!-- Toggles: checked = hidden. The card closes at once; clicks on words then only move the caret. -->
+                    <MenuItem x:Name="HideHintsItem"
+                              Style="{DynamicResource WlMenuItem}"
+                              Header="{x:Static res:Strings.Bubble_HideHints}"
+                              Click="HideHintsMenuItem_Click">
+                        <MenuItem.Icon>
+                            <Path x:Name="HideHintsIcon"
+                                  Style="{DynamicResource WlIconSm}"
+                                  Width="15" Height="15"
+                                  Data="{DynamicResource WlIconPanel}"
+                                  Stroke="{DynamicResource WlTextSecondary}" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem x:Name="HideUnderlinesItem"
+                              Style="{DynamicResource WlMenuItem}"
+                              Header="{x:Static res:Strings.Bubble_HideUnderlines}"
+                              Click="HideUnderlinesMenuItem_Click">
+                        <MenuItem.Icon>
+                            <Path x:Name="HideUnderlinesIcon"
+                                  Style="{DynamicResource WlIconSm}"
+                                  Width="15" Height="15"
+                                  Data="{DynamicResource WlIconWords}"
+                                  Stroke="{DynamicResource WlTextSecondary}" />
+                        </MenuItem.Icon>
+                    </MenuItem>
                     <MenuItem Style="{DynamicResource WlMenuItem}"
                               Header="{x:Static res:Strings.Bubble_HideIndicator}"
                               Click="HideIndicatorMenuItem_Click">

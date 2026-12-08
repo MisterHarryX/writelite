@@ -305,20 +305,18 @@ public sealed class OfflineLexicalKnowledgeService : ILexicalKnowledgeService, I
         if (entry is not null)
         {
             definitions.AddRange(entry.Definitions);
-            synonyms = _ranker.RankSynonyms(entry.Synonyms, request.Word, request.Sentence, pos)
+            synonyms = DistinctFromWord(_ranker.RankSynonyms(entry.Synonyms, request.Word, request.Sentence, pos)
                 .Select(s => s with
                 {
                     CanReplace = true,
                     Value = _morphology.InflectLike(request.Word, s.Value, lang) ?? s.Value
-                })
-                .ToArray();
-            antonyms = _ranker.RankSynonyms(entry.Antonyms, request.Word, request.Sentence, pos)
+                }), request.Word, entry.Lemma);
+            antonyms = DistinctFromWord(_ranker.RankSynonyms(entry.Antonyms, request.Word, request.Sentence, pos)
                 .Select(s => s with
                 {
                     CanReplace = true,
                     Value = _morphology.InflectLike(request.Word, s.Value, lang) ?? s.Value
-                })
-                .ToArray();
+                }), request.Word, entry.Lemma);
             examples = entry.Examples.Select(e => e with { HighlightWord = request.Word }).ToArray();
             lang = entry.Language != LexicalLanguage.Unknown ? entry.Language : lang;
         }
@@ -562,6 +560,29 @@ public sealed class OfflineLexicalKnowledgeService : ILexicalKnowledgeService, I
         => string.IsNullOrWhiteSpace(lemma) || string.Equals(word, lemma, StringComparison.OrdinalIgnoreCase)
             ? null
             : $"Форма слова «{lemma}».";
+
+    /// <summary>
+    /// Synonyms after inflection, without the looked-up word itself and without repeats.
+    /// </summary>
+    /// <remarks>
+    /// Inflecting a synonym into the word's form can land on the word itself — the pack lists
+    /// «делимый» among the synonyms of its own sense, and inflected like «делима» it became
+    /// «делима», twice, each with a «Заменить» button that replaced the word with itself.
+    /// </remarks>
+    internal static LexicalSuggestion[] DistinctFromWord(IEnumerable<LexicalSuggestion> ranked, string word, string? lemma)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { word.Trim() };
+        if (!string.IsNullOrWhiteSpace(lemma)) seen.Add(lemma.Trim());
+        var result = new List<LexicalSuggestion>();
+        foreach (var suggestion in ranked)
+        {
+            var value = suggestion.Value?.Trim();
+            if (string.IsNullOrEmpty(value) || !seen.Add(value)) continue;
+            result.Add(suggestion);
+        }
+
+        return result.ToArray();
+    }
 
     private void Remember(string key, LexicalLookupResult result)
     {

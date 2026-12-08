@@ -207,6 +207,13 @@ public partial class App : System.Windows.Application
             PersonalStyleDocument.DefaultPath,
             word => dictionary.Contains(word) || spellChecker.CheckWord(word, SpellingLanguage.Russian).IsKnown);
         _personalStyle.ApplySettings(_settings);
+        _personalStyle.UseGeneralVocabulary = true;
+        if (spellChecker.RussianFormIndex is { } predictionIndex)
+        {
+            _personalStyle.ContextFit = new WriteLite.Services.Grammar.RussianContextFit(
+                new WriteLite.Language.Russian.RussianMorphology(predictionIndex));
+        }
+
         var personalStyle = _personalStyle;
         _fieldLearning = new FieldLearningTracker((text, final) =>
             personalStyle.Observe(text, StyleLearningSource.OtherApp, includeTrailingSentence: final));
@@ -292,10 +299,11 @@ public partial class App : System.Windows.Application
             // The same «Мой стиль» findings the orchestrated lane adds, so a lane that replaces
             // this one's answer does not make them flicker.
             new PersonalStyleAnalyzer(personalStyle, () => _settings));
-        _fastAnalyzer = fastAnalyzer;
+        var filteredFastAnalyzer = new UserPreferenceFilteringAnalyzer(fastAnalyzer, dictionary, ignore);
+        _fastAnalyzer = filteredFastAnalyzer;
         _monitor = new TextFieldMonitor(
             Dispatcher,
-            fastAnalyzer,
+            filteredFastAnalyzer,
             _hybrid,
             isFullDictionaryLoaded: () => spellChecker.IsFullDictionaryLoaded);
         var delayMs = ResolveAnalysisDelayMs(_settings, _aiProvider);
@@ -335,6 +343,8 @@ public partial class App : System.Windows.Application
         _lexicalReplacement = new LexicalReplacementService();
         _inlineOverlay = new InlineErrorOverlayController(new InlineErrorOverlayWindow(), new TextPatternRangeGeometryProvider());
         _inlineOverlay.IssueClicked += OnInlineIssueClicked;
+        _inlineOverlay.Enabled = _settings.ShowInlineUnderlines;
+        WriteLite.Views.CorrectionPopupWindow.TeachingMode = _settings.TeachingMode;
         _mainWindow = new MainWindow();
         _mainWindow.SetMinimizeToTray(_settings.MinimizeToTrayOnClose);
         _mainWindow.SetMonitorActive(true);
@@ -390,10 +400,10 @@ public partial class App : System.Windows.Application
             snapshot?.Target.Identity.RuntimeId,
             snapshot?.Text,
             snapshot?.ShowMainUi == true);
-        _corrections.RuleReferenceRequested += ruleId =>
+        _corrections.RuleReferenceRequested += (ruleId, errorCase) =>
         {
             OpenMainWindow();
-            _mainWindow?.OpenRule(ruleId);
+            _mainWindow?.OpenRule(ruleId, errorCase);
         };
         _bubble.OpenRequested += OpenSuggestions;
         _bubble.ApplyAllRequested += async (_, _) =>
@@ -402,8 +412,31 @@ public partial class App : System.Windows.Application
         };
         _bubble.OpenMainWindowRequested += (_, _) => OpenMainWindow();
         _bubble.HideIndicatorRequested += (_, _) => CompatibilityLogger.State("indicator-hidden-by-user");
+        _bubble.ApplyHintSettings(_settings.ShowCorrectionCards, _settings.ShowInlineUnderlines);
+        // Applied directly rather than through OnSettingsChanged: these are display switches,
+        // and the full pass rebuilds the AI provider among other things.
+        _bubble.CorrectionCardsToggled += show =>
+        {
+            _settings.ShowCorrectionCards = show;
+            if (!show) _corrections?.DismissCorrectionCard();
+            SaveSettingsQuietly(_settings);
+            CompatibilityLogger.Technical("correction-cards-toggled", $"show={(show ? 1 : 0)}");
+        };
+        _bubble.UnderlinesToggled += show =>
+        {
+            _settings.ShowInlineUnderlines = show;
+            if (_inlineOverlay is not null) _inlineOverlay.Enabled = show;
+            _mainWindow?.SetUnderlinesVisible(show);
+            SaveSettingsQuietly(_settings);
+            CompatibilityLogger.Technical("inline-underlines-toggled", $"show={(show ? 1 : 0)}");
+        };
         _suggestions.ApplyIssueRequested += issue => _corrections?.ApplyIssueFromPanelAsync(issue) ?? Task.FromResult(false);
         _corrections.CorrectionApplied += LearnFromCorrection;
+        _issueFeedback ??= new WriteLite.Services.Personal.IssueFeedbackService();
+        WriteLite.Services.Personal.IssueFeedbackService.Current = _issueFeedback;
+        _corrections.Feedback = _issueFeedback;
+        _corrections.CorrectionApplied += issue => _issueFeedback.Record(issue, WriteLite.Services.Personal.IssueFeedback.Applied);
+        _corrections.IssueIgnored += issue => _issueFeedback.Record(issue, WriteLite.Services.Personal.IssueFeedback.Ignored);
         _corrections.DisableKindRequested += kindId =>
         {
             if (!_settings.DisabledIssueKinds.Contains(kindId)) _settings.DisabledIssueKinds.Add(kindId);
@@ -442,14 +475,16 @@ public partial class App : System.Windows.Application
             () => _monitor?.GetTargetState() ?? (null, 0, 0, null));
         _doubleClickObserver.WordDoubleClicked += OnWordDoubleClicked;
         _doubleClickObserver.PrimaryButtonPressed += OnPrimaryButtonPressed;
+        _doubleClickObserver.PrimaryButtonReleased += OnPrimaryButtonReleased;
+        _doubleClickObserver.WheelScrolled += OnWheelScrolled;
+        _doubleClickObserver.ResolveDoubleClicks = _settings.LexicalCardEnabled;
 
         if (_settings.CheckingEnabled)
         {
             _monitor.Start();
-            if (_settings.LexicalCardEnabled)
-            {
-                _doubleClickObserver.Start();
-            }
+            // Always on with checking: the underline layer is click-through and learns of
+            // clicks on underlined words from this hook.
+            _doubleClickObserver.Start();
         }
 
         CompatibilityLogger.State("application-running");
@@ -597,7 +632,11 @@ public partial class App : System.Windows.Application
         if (_personalStyle is not null)
         {
             _mainWindow.BindPersonalStyle(_personalStyle, _orchestrator.Dictionary);
+            BindPersonalLearningToCards();
+            _mainWindow.SetUnderlinesVisible(_settings.ShowInlineUnderlines);
         }
+
+        _mainWindow.BindTranslation(Translation);
 
         _mainWindow.SettingsChanged += OnSettingsChanged;
         _mainWindow.ShortcutsChanged += OnShortcutsChanged;

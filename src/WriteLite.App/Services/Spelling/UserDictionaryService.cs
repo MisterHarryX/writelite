@@ -22,8 +22,19 @@ public sealed class UserDictionaryService
     public static UserDictionaryService CreateEmpty()
         => new(new HashSet<string>(StringComparer.OrdinalIgnoreCase), path: null);
 
-    public static UserDictionaryService LoadDefault()
-        => Load(GetDefaultPath());
+    /// <summary>
+    /// The one dictionary of this process, read from the user's profile on first use.
+    /// </summary>
+    /// <remarks>
+    /// Every caller gets the same instance. Before this was shared, the spell checker kept a
+    /// private copy loaded at startup, so «В словарь» wrote the word to disk and to the
+    /// orchestrator's copy while the fast lane went on flagging it until the next restart —
+    /// the user saw the word "not get into the dictionary".
+    /// </remarks>
+    public static UserDictionaryService LoadDefault() => s_default.Value;
+
+    private static readonly Lazy<UserDictionaryService> s_default =
+        new(() => Load(GetDefaultPath()), LazyThreadSafetyMode.ExecutionAndPublication);
 
     public static UserDictionaryService Load(string path)
     {

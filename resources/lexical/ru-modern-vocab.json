@@ -23647,7 +23647,8 @@
     "flags": [
       "is_borrowing"
     ],
-    "inflect": true
+    "inflect": false,
+    "indeclinable": true
   },
   {
     "lemma": "сторисы",

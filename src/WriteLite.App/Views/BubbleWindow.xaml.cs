@@ -285,6 +285,47 @@ public partial class BubbleWindow : Window
         OpenMainWindowRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Raised with the new value of «show correction cards».</summary>
+    public event Action<bool>? CorrectionCardsToggled;
+
+    /// <summary>Raised with the new value of «show underlines».</summary>
+    public event Action<bool>? UnderlinesToggled;
+
+    private bool _showCards = true;
+    private bool _showUnderlines = true;
+
+    /// <summary>
+    /// Shows the two display settings in the pen menu. Each item says what clicking it will do —
+    /// «Скрыть…» while the thing is shown, «Показать…» once it is hidden — because a menu whose
+    /// items look the same in both states gave no sign that the first click had worked.
+    /// </summary>
+    public void ApplyHintSettings(bool showCards, bool showUnderlines)
+    {
+        _showCards = showCards;
+        _showUnderlines = showUnderlines;
+        HideHintsItem.Header = showCards ? Strings.Bubble_HideHints : Strings.Bubble_ShowHints;
+        HideUnderlinesItem.Header = showUnderlines ? Strings.Bubble_HideUnderlines : Strings.Bubble_ShowUnderlines;
+        HideHintsIcon.Stroke = AccentWhenHidden(showCards);
+        HideUnderlinesIcon.Stroke = AccentWhenHidden(showUnderlines);
+    }
+
+    private System.Windows.Media.Brush AccentWhenHidden(bool shown)
+        => (System.Windows.Media.Brush)FindResource(shown ? "WlTextSecondary" : "WlBrand");
+
+    private void HideHintsMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        var show = !_showCards;
+        ApplyHintSettings(show, _showUnderlines);
+        CorrectionCardsToggled?.Invoke(show);
+    }
+
+    private void HideUnderlinesMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        var show = !_showUnderlines;
+        ApplyHintSettings(_showCards, show);
+        UnderlinesToggled?.Invoke(show);
+    }
+
     private void HideIndicatorMenuItem_Click(object sender, RoutedEventArgs e)
     {
         SuppressUntilNextShow();

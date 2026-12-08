@@ -124,6 +124,15 @@
                        Text="Выключите то, что не хотите видеть. Остальная проверка продолжит работать — и в редакторе, и в других программах." />
             <StackPanel x:Name="IssueKindList" Margin="0,4,0,0" />
 
+            <!-- Адаптация: what WriteLite has learned from the remarks the user ignores. -->
+            <TextBlock Style="{DynamicResource WlSectionLabel}" Margin="0,30,0,4" Text="АДАПТАЦИЯ К ВАМ" />
+            <TextBlock Style="{DynamicResource WlCaption}" TextWrapping="Wrap" Margin="0,0,0,6"
+                       Text="Ошибки всегда подчёркиваются. WriteLite замечает, какие замечания вы раз за разом пропускаете, и предлагает на карточке скрыть такие — решаете вы. Подсказки продолжения фразы учатся на том, что вы принимаете клавишей Tab. Хранятся только счётчики, без текста." />
+            <TextBlock x:Name="AdaptationSummary" Style="{DynamicResource WlBody}" TextWrapping="Wrap" Margin="0,6,0,0" />
+            <Button x:Name="ResetAdaptationButton" Style="{DynamicResource WlSecondaryButton}" HorizontalAlignment="Left"
+                    Margin="0,10,0,0" Content="Сбросить адаптацию" Click="ResetAdaptation_Click"
+                    AutomationProperties.Name="Сбросить адаптацию к пользователю" />
+
             <!-- ═══ 03 Языки ════════════════════════════════════════════════ -->
             <controls:SectionHeader Index="03" Title="{x:Static res:Strings.SETTINGS_SECTION_LANGUAGES}"
                                     Description="{x:Static res:Strings.SETTINGS_SECTION_LANGUAGES_DESC}"
@@ -227,6 +236,14 @@
                     <controls:SettingRow.Control>
                         <CheckBox x:Name="ChkMinimizeDup" Style="{DynamicResource WlToggleSwitch}"
                                   AutomationProperties.Name="{x:Static res:Strings.SETTINGS_MINIMIZE_DUP_AP_NAME}"
+                                  Checked="Setting_Changed" Unchecked="Setting_Changed" />
+                    </controls:SettingRow.Control>
+                </controls:SettingRow>
+                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_TEACHING_MODE}"
+                                     Description="{x:Static res:Strings.SETTINGS_TEACHING_MODE_DESC}">
+                    <controls:SettingRow.Control>
+                        <CheckBox x:Name="ChkTeachingMode" Style="{DynamicResource WlToggleSwitch}"
+                                  AutomationProperties.Name="{x:Static res:Strings.SETTINGS_TEACHING_MODE}"
                                   Checked="Setting_Changed" Unchecked="Setting_Changed" />
                     </controls:SettingRow.Control>
                 </controls:SettingRow>

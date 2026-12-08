@@ -145,6 +145,17 @@ public partial class EditorPage : UserControl, IDisposable
     private bool _restoredDocument;
 
     private DocumentIssueAdorner? _underlines;
+    private bool _showUnderlines = true;
+
+    /// <summary>
+    /// The pen menu's «Скрыть подчёркивание ошибок» applies here too: the remarks stay in the
+    /// panel, only the marks in the text go.
+    /// </summary>
+    public void SetUnderlinesVisible(bool visible)
+    {
+        _showUnderlines = visible;
+        if (_underlines is not null) _underlines.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
     private CancellationTokenSource? _analysisCancellation;
     private DocumentTextIndex? _index;
     private int _textVersion;
@@ -233,6 +244,7 @@ public partial class EditorPage : UserControl, IDisposable
         if (_underlines is null && AdornerLayer.GetAdornerLayer(Editor) is { } layer)
         {
             _underlines = new DocumentIssueAdorner(Editor, ResolveIssueRange);
+            _underlines.Visibility = _showUnderlines ? Visibility.Visible : Visibility.Collapsed;
             layer.Add(_underlines);
         }
 
@@ -1374,7 +1386,8 @@ public sealed class EditorSuggestion
 
     public bool CanApply => Issue.Replacement is not null;
 
-    public string Explanation => Issue.Explanation;
+    /// <summary>The rule-of-Russian reason when there is one — see <see cref="WriteLite.Services.Rules.ErrorLessons"/>.</summary>
+    public string Explanation => CorrectionCardText.ExplanationFor(Issue, (string?)null);
 
     public Brush CategoryBrush => CorrectionCardText.CategoryBrushes(Issue.Category).Foreground;
 }

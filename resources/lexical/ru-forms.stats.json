@@ -1,49 +1,49 @@
 {
-  "generatedAt": "2026-10-18",
-  "surfaceForms": 3096295,
-  "lemmas": 183493,
-  "distinctTags": 2741,
-  "arcs": 392488,
+  "generatedAt": "2026-12-08",
+  "surfaceForms": 3096094,
+  "lemmas": 183575,
+  "distinctTags": 3094,
+  "arcs": 392506,
   "alphabetSize": 73,
-  "graphNodes": 141093,
+  "graphNodes": 141114,
   "formsBySource": {
     "opencorpora": 3063288,
-    "modern-vocab": 33007
+    "modern-vocab": 32806
   },
   "formsByPos": {
-    "NOUN": 1022186,
-    "PRTF": 840470,
-    "ADJF": 560617,
-    "VERB": 385265,
-    "GRND": 69031,
-    "ADJS": 66245,
-    "COMP": 58262,
-    "PRTS": 57939,
-    "INFN": 31331,
-    "ADVB": 4059,
-    "INTJ": 299,
-    "NUMR": 191,
-    "NPRO": 119,
-    "CONJ": 112,
-    "PREP": 70,
-    "PRCL": 67,
-    "PRED": 32
+    "NOUN": 1021328,
+    "PRTF": 840493,
+    "ADJF": 561183,
+    "VERB": 385327,
+    "GRND": 69028,
+    "ADJS": 66180,
+    "COMP": 58264,
+    "PRTS": 58013,
+    "INFN": 31342,
+    "ADVB": 4016,
+    "INTJ": 283,
+    "NUMR": 194,
+    "NPRO": 129,
+    "CONJ": 110,
+    "PREP": 104,
+    "PRCL": 65,
+    "PRED": 35
   },
   "formsByFlag": {
-    "is_proper_name": 424369,
-    "is_slang": 25150,
-    "is_borrowing": 17012,
+    "is_proper_name": 421712,
+    "is_slang": 24964,
+    "is_borrowing": 16661,
     "is_informal": 12572,
     "is_obscene": 6800,
-    "is_abbreviation": 1886,
+    "is_abbreviation": 1879,
     "is_archaic": 1194,
     "non_cyrillic": 411
   },
-  "formsWithFrequency": 316362,
+  "formsWithFrequency": 316358,
   "bytes": {
-    "wldawg": 4710034,
-    "meta": 37155540,
-    "strings": 3983124
+    "wldawg": 4710250,
+    "meta": 37153128,
+    "strings": 3996347
   },
-  "buildSeconds": 37.1
+  "buildSeconds": 116.1
 }

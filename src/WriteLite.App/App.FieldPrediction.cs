@@ -76,6 +76,14 @@ public partial class App
             }
 
             _lastCaret = (snapshot.Text, caret.Value.Offset, caret.Value.ScreenRect, snapshot.Target);
+
+            // Editing inside a word or a sentence that goes on: nothing to predict.
+            if (!WriteLite.Services.Personal.PredictionPlacement.IsAtEndOfWrittenText(snapshot.Text, caret.Value.Offset))
+            {
+                HidePrediction();
+                return;
+            }
+
             var before = snapshot.Text[..caret.Value.Offset];
             var prediction = _personalStyle?.Predict(before);
             if (prediction is null || prediction.Completion.Length == 0)
@@ -84,7 +92,8 @@ public partial class App
                 return;
             }
 
-            ShowPrediction(snapshot.Target.ProcessId, prediction.Completion, caret.Value.ScreenRect, "personal");
+            var typed = prediction.Word[..(prediction.Word.Length - prediction.Completion.Length)];
+            ShowPrediction(snapshot.Target.ProcessId, prediction.Completion, caret.Value.ScreenRect, "personal", typed);
         }
         catch (OperationCanceledException)
         {
@@ -112,9 +121,10 @@ public partial class App
 
         if (continuation.Any(char.IsControl)) return;
         ShowPrediction(caret.Target.ProcessId, continuation, caret.Rect, "model");
+        _issueFeedback?.RecordContinuation(taken: false);
     }
 
-    private void ShowPrediction(int processId, string completion, System.Windows.Rect caretRect, string source)
+    private void ShowPrediction(int processId, string completion, System.Windows.Rect caretRect, string source, string typed = "")
     {
         Dispatcher.BeginInvoke(() =>
         {
@@ -127,7 +137,7 @@ public partial class App
             }
 
             _pendingPrediction = (processId, completion, source);
-            _predictionChip.ShowAt(completion, caretRect);
+            _predictionChip.ShowAt(typed, completion, caretRect);
             _predictionKeys.Start();
             CompatibilityLogger.Technical("field-prediction-shown", $"source={source} length={completion.Length}");
         });
@@ -167,6 +177,7 @@ public partial class App
         if (KeyboardInput.TypeText(pending.Completion))
         {
             if (pending.Source == "personal") _personalStyle?.RecordPredictionAccepted();
+            if (pending.Source == "model") _issueFeedback?.RecordContinuation(taken: true);
             CompatibilityLogger.Technical("field-prediction-accepted", $"source={pending.Source} length={pending.Completion.Length}");
         }
     }

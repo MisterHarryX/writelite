@@ -6,7 +6,31 @@ namespace WriteLite;
 public partial class App
 {
     /// <summary>Teaches the personal style library from a correction accepted in another application.</summary>
-    private void LearnFromCorrection(TextIssue issue) => _personalStyle?.RecordAcceptedCorrection(issue);
+    private void LearnFromCorrection(TextIssue issue)
+    {
+        _personalStyle?.RecordAcceptedCorrection(issue);
+        WriteLite.Services.Personal.PersonalMistakeLog.Current?.Record(issue, _corrections?.LatestSnapshot?.Text);
+    }
+
+    /// <summary>
+    /// Lets the cards speak from what WriteLite has learned of the user's own text: how often
+    /// they have made this mistake, and how often they write a word the dictionary lacks.
+    /// </summary>
+    private void BindPersonalLearningToCards()
+    {
+        var log = WriteLite.Services.Personal.PersonalMistakeLog.Current ??=
+            WriteLite.Services.Personal.PersonalMistakeLog.Load(WriteLite.Services.Personal.PersonalMistakeLog.DefaultPath);
+        CorrectionCardText.MistakeCount = log.CountOf;
+        CorrectionCardText.UnknownUsage = word => _personalStyle?.UnknownUsage(word) ?? (0, 0);
+        _mainWindow?.BindMistakeLog(log);
+        _mainWindow?.BindDictionaryHistory(_dictionaryHistory ??=
+            WriteLite.Services.Lexical.DictionarySearchHistory.Load(WriteLite.Services.Lexical.DictionarySearchHistory.DefaultPath));
+    }
+
+    private WriteLite.Services.Lexical.DictionarySearchHistory? _dictionaryHistory;
+
+    /// <summary>What the user does with remarks; drives the card's offer and the adaptive floor.</summary>
+    private WriteLite.Services.Personal.IssueFeedbackService? _issueFeedback;
 
     /// <summary>
     /// On the first launch after this feature exists, opens the window on «Мой стиль» so the

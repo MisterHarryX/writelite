@@ -84,7 +84,7 @@ public static class IssueKindCatalog
                 "ru.punctuation.adversative-comma", "ru.punctuation.consequence-comma",
                 "ru.punctuation.comma-before-chtoby", "ru.punctuation.indirect-question",
                 "ru.punctuation.paired-conjunction-to", "ru.punctuation.homogeneous-comma",
-                "ru.punctuation.gerund-phrase",
+                "ru.punctuation.gerund-phrase", "ru.punctuation.clause-boundary",
             ],
             []),
 
@@ -248,6 +248,7 @@ public static class IssuePreferences
         {
             if (kind.Matches(issue)) return false;
         }
+
 
         if (issue.LinguisticCategory == LinguisticIssueCategory.RepeatedWord)
         {

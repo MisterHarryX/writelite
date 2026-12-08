@@ -261,7 +261,124 @@ def load_opencorpora(path: str):
             if len(parts) < 5:
                 continue
             form, lemma, pos, flags, tag = parts[0], parts[1], parts[2], parts[3], parts[4]
-            yield form, lemma, pos, flags.split(",") if flags else [], tag.split("|")[0]
+            tags = tag.split("|")
+            flag_list = flags.split(",") if flags else []
+            if form in _PRIMARY_PREPOSITIONS and pos != "PREP":
+                yield form, form, "PREP", [f for f in flag_list if f != "is_abbreviation"], "PREP"
+                continue
+            common = _common_reading_over_name(form, tags)
+            if common is None and len(tags) > 1:
+                common = _most_probable_reading(form, tags)
+            if common is not None:
+                lemma, pos, chosen = common
+                if not (_PROPER_GRAMMEMES & _grammemes(chosen)):
+                    flag_list = [f for f in flag_list if f != "is_proper_name"]
+                yield form, lemma, pos, flag_list, chosen
+                continue
+            yield form, lemma, pos, flag_list, tags[0]
+
+
+def _most_probable_reading(form: str, tags: list[str]):
+    """The reading running text most often means, among the dictionary's own readings.
+
+    OpenCorpora lists a homonymous spelling's readings in dictionary order, and the index keeps
+    one. The first is often the rare one: «дела» first as the past tense of «деть», «целую» as
+    «целовать», «покоя» as a gerund. pymorphy3 ranks the same readings by P(tag | word) estimated
+    from OpenCorpora's disambiguated corpus; its best reading that the dictionary row actually
+    lists is taken instead. A geographical or organisation name stays first — it is the primary
+    sense of its spelling («Германия», not the genitive of «германий»).
+    """
+    first = _grammemes(tags[0])
+    if {"Geox", "Orgn"} & first:
+        return None
+
+    global _morph_for_names
+    if _morph_for_names is None:
+        import pymorphy3
+        _morph_for_names = pymorphy3.MorphAnalyzer()
+
+    listed = set(tags)
+    parses = _morph_for_names.parse(form)
+
+    # The export keeps at most four readings per row, so the likeliest one can be missing from
+    # it altogether: «столовой» lists only the adjective «столовый», while running text means
+    # the noun «столовая» (pymorphy3 0.41 against 0.05). A clearly likeliest reading is taken
+    # even when the truncated row does not list it.
+    if parses and len(tags) >= 4 and str(parses[0].tag) not in listed and parses[0].score >= 0.25             and not (_PROPER_GRAMMEMES & _grammemes(str(parses[0].tag))):
+        tag = str(parses[0].tag)
+        return parses[0].normal_form, tag.split(",")[0].split(" ")[0], tag
+
+    for parse in parses:
+        tag = str(parse.tag)
+        if tag not in listed:
+            continue
+        if tag == tags[0]:
+            return None
+        return parse.normal_form, tag.split(",")[0].split(" ")[0], tag
+    return None
+
+
+# A proper-name reading never describes the lowercase spelling the index is keyed on when the
+# same spelling also has a common one. OpenCorpora lists «гора»/«горы» first as forms of «Гор»
+# and «из» first as the genitive plural of «Иза», so the index — one reading per spelling —
+# lost the noun «гора» and the preposition «из» altogether: «в горы» was "corrected" to «в
+# горов» (2026-12-08). Names are matched capitalised and keep their own entries wherever the
+# spelling has no common reading at all.
+_PROPER_GRAMMEMES = frozenset({"Name", "Surn", "Patr", "Geox", "Orgn"})
+
+# The primary prepositions, a closed class. The OpenCorpora export lists «в», «о», «об», «с»,
+# «со» only as letter names or interjections — the PREP reading is missing from the row — so
+# the index recorded the commonest words of the language as nouns. Every rule that needed the
+# preposition carried its own list to compensate; the index should simply say what they are.
+_PRIMARY_PREPOSITIONS = frozenset({
+    "без", "в", "во", "для", "до", "за", "из", "изо", "к", "ко", "на", "над", "о", "об",
+    "обо", "от", "ото", "по", "под", "подо", "перед", "передо", "при", "про", "с", "со",
+    "у", "через", "сквозь", "среди", "между",
+})
+_morph_for_names = None
+
+
+def _grammemes(tag: str) -> set[str]:
+    return set(tag.replace(" ", ",").split(","))
+
+
+# Only personal names give way. Their homonyms are everyday words — «Гор»/«гора», «Иза»/«из»,
+# «Ада»/«ад», «Аврора»/«аврора». A geographical or organisation name is the primary sense of
+# its spelling and its common homonym the accident: «Германия» would otherwise become the
+# genitive of the element «германий», and «из Германия» would stop being reported.
+_PERSONAL_NAME_GRAMMEMES = frozenset({"Name", "Surn", "Patr"})
+
+
+def _common_reading_over_name(form: str, tags: list[str]):
+    if not tags:
+        return None
+    first = _grammemes(tags[0])
+    alternative = None
+    if (_PERSONAL_NAME_GRAMMEMES & first) and not ({"Geox", "Orgn"} & first):
+        alternative = next((t for t in tags[1:] if not (_PROPER_GRAMMEMES & _grammemes(t))), None)
+    elif "impr" in first:
+        # An imperative listed ahead of a common noun's nominative: «день» filed as the
+        # imperative of «деть», «покой» of «покоить», «чай», «клей», «слои», «сбои», «цари».
+        # The noun is what running text means, and without it «покоя» had no noun reading and
+        # «не дал покоя» was punctuated as a gerund phrase (2026-12-08).
+        alternative = next(
+            (t for t in tags[1:]
+             if t.startswith("NOUN") and "nomn" in _grammemes(t) and not (_PROPER_GRAMMEMES & _grammemes(t))),
+            None)
+    if alternative is None:
+        return None
+
+    global _morph_for_names
+    if _morph_for_names is None:
+        import pymorphy3
+        _morph_for_names = pymorphy3.MorphAnalyzer()
+
+    # The TSV carries the lemma of the first reading only; the chosen reading's lemma comes
+    # from the same dictionary through pymorphy3, matched on the full tag.
+    for parse in _morph_for_names.parse(form):
+        if str(parse.tag) == alternative:
+            return parse.normal_form, alternative.split(",")[0].split(" ")[0], alternative
+    return None
 
 
 def load_modern_vocab(path: str, inflect: bool):
@@ -302,6 +419,15 @@ def load_modern_vocab(path: str, inflect: bool):
             extra = extra.strip().lower()
             if extra:
                 yield extra, lemma.lower(), pos, flags, ""
+
+        # Borrowed nouns ending in «-и», «-у», «-ю», «-е», «-э», «-о» do not decline — «смузи»,
+        # «кафе», «меню», «кино» — and an entry may say so itself («сторис»). pymorphy3 declined
+        # them by analogy, inventing «сториса», «смузей»; a spelling candidate then preferred the
+        # invented form because it «fitted» the case (2026-12-08). Indexed as one Fixd form.
+        if pos == "NOUN" and (entry.get("indeclinable")
+                              or ("is_borrowing" in flags and lemma.lower()[-1:] in "иуюеэо")):
+            yield lemma.lower(), lemma.lower(), "NOUN", flags, "NOUN,inan,Fixd sing,nomn"
+            continue
 
         reflexive = (
             _reflexive_forms(morph, lemma.lower())

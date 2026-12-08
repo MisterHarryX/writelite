@@ -42,7 +42,27 @@ public partial class EditorPage
     private readonly List<WordVisit> _wordHistory = [];
 
     private IEditorAiService? _editorAi;
+    private WriteLite.Services.Translation.TranslationService? _translation;
     private TextActionService? _textActions;
+
+    /// <summary>Raised with the selected text when the user opens it in the translator page.</summary>
+    public event Action<string>? OpenInTranslatorRequested;
+
+    /// <summary>
+    /// Wires the offline translator. Translation then runs on it rather than on the local
+    /// language model — faster, better, and available even with WriteAI switched off.
+    /// </summary>
+    public void BindTranslation(WriteLite.Services.Translation.TranslationService translation)
+        => _translation = translation;
+
+    /// <summary>Inserts text at the caret (or over the selection), as one undoable edit.</summary>
+    public void InsertTranslatedText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        Editor.Focus();
+        Editor.Selection.Text = text;
+        Editor.CaretPosition = Editor.Selection.End;
+    }
     private LexicalLookupService? _lexical;
     private CancellationTokenSource? _lookupCancellation;
 
@@ -188,7 +208,17 @@ public partial class EditorPage
         ai.Items.Add(SelectionAction(Strings.EditorAi_MakeFormal, RewriteOperation.Formal, hasSelection));
         ai.Items.Add(SelectionAction(Strings.EditorAi_MakeCasual, RewriteOperation.Casual, hasSelection));
         ai.Items.Add(SelectionAction(Strings.EditorAi_Simplify, RewriteOperation.Simplify, hasSelection));
-        ai.Items.Add(SelectionAction(Strings.EditorAi_TranslateToEnglish, RewriteOperation.Translate, hasSelection));
+        var translateHeader = hasSelection && WriteLite.Services.Translation.LanguageDetector.IsMostlyLatin(Editor.Selection.Text)
+            ? "Перевести на русский"
+            : Strings.EditorAi_TranslateToEnglish;
+        ai.Items.Add(SelectionAction(translateHeader, RewriteOperation.Translate, hasSelection));
+        var openInTranslator = MenuAction("Открыть в переводчике", () =>
+        {
+            OpenInTranslatorRequested?.Invoke(Editor.Selection.Text);
+            return Task.CompletedTask;
+        });
+        openInTranslator.IsEnabled = hasSelection;
+        ai.Items.Add(openInTranslator);
         ai.Items.Add(Separator());
         ai.Items.Add(SelectionAction(Strings.EditorAi_CustomInstructionEllipsis, RewriteOperation.Custom, hasSelection));
 
@@ -310,7 +340,8 @@ public partial class EditorPage
             return;
         }
 
-        if (_editorAi is null)
+        var offlineTranslation = operation == RewriteOperation.Translate && _translation is not null;
+        if (_editorAi is null && !offlineTranslation)
         {
             ShowError(Strings.EditorAi_Unavailable, Strings.EditorAi_UnavailableHint);
             return;
@@ -346,9 +377,24 @@ public partial class EditorPage
             ReadContext(end, before: false),
             instruction);
 
+        Func<CancellationToken, Task<RewriteResult>> run = offlineTranslation
+            ? async token =>
+            {
+                var (from, to) = WriteLite.Services.Translation.TranslationService.DirectionFor(text);
+                if (_translation!.IsAvailable(from, to))
+                {
+                    var translated = await _translation.TranslateAsync(text, from, to, token);
+                    return new RewriteResult(text, translated.Text, operation, "writelite-translate");
+                }
+
+                if (_editorAi is null) throw new InvalidOperationException("Файлы модели перевода не найдены.");
+                return await _editorAi.RewriteAsync(request, token);
+            }
+            : token => _editorAi!.RewriteAsync(request, token);
+
         var preview = new AiPreviewWindow(
             OperationLabel(operation, instruction),
-            token => _editorAi.RewriteAsync(request, token))
+            run)
         {
             Owner = Window.GetWindow(this)
         };
