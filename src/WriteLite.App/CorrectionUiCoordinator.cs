@@ -100,6 +100,7 @@ public sealed class CorrectionUiCoordinator
         _isShutdownRequested = isShutdownRequested;
 
         _correctionPopup = new CorrectionPopupWindow();
+        _correctionPopup.CurrentText = () => (_latestSnapshot ?? _cardCoordinator.PinnedSnapshot)?.Text;
         _correctionPopup.ApplyRequested += async (_, issue) => await ApplyIssueAsync(issue);
         _correctionPopup.IgnoreRequested += (_, issue) => IgnoreIssue(issue);
         _correctionPopup.DisableKindRequested += (_, kindId) =>
@@ -116,7 +117,7 @@ public sealed class CorrectionUiCoordinator
             // floating over it would describe a field the user has just left.
             _correctionPopup.Dismiss();
             CompatibilityLogger.Technical("correction-card-open-rule", $"rule={ruleId}");
-            RuleReferenceRequested?.Invoke(ruleId);
+            RuleReferenceRequested?.Invoke(ruleId, _correctionPopup.CurrentCase);
         };
         _correctionPopup.IsVisibleChanged += (_, _) =>
         {
@@ -130,8 +131,20 @@ public sealed class CorrectionUiCoordinator
 
     private WriteLiteAppSettings Settings => _settingsProvider();
 
+    /// <summary>True when the card is open and the physical screen point is on it.</summary>
+    public bool IsPointOnCard(System.Windows.Point physicalScreenPoint) => _correctionPopup.ContainsPhysicalPoint(physicalScreenPoint);
+
+    /// <summary>Whether a correction card is on screen.</summary>
+    public bool IsCardOpen => _correctionPopup.IsVisible;
+
+    /// <summary>Closes the correction card, if one is open.</summary>
+    public void DismissCorrectionCard()
+    {
+        if (_correctionPopup.IsVisible) _correctionPopup.Dismiss();
+    }
+
     /// <summary>Raised with a rule id when the user opens a card's rule in the reference.</summary>
-    public event Action<string>? RuleReferenceRequested;
+    public event Action<string, WriteLite.Services.Rules.ErrorCase?>? RuleReferenceRequested;
 
     /// <summary>The user switched a kind of remark off from the card.</summary>
     public event Action<string>? DisableKindRequested;
@@ -304,6 +317,10 @@ public sealed class CorrectionUiCoordinator
     {
         if (_writingCoordinator is not { IsAvailable: true } coordinator) return;
 
+        // Offered dozens of times and never taken: the user does not want them, and each one
+        // costs the local model a request. Applying one later (or a reset) brings them back.
+        if (_feedback is { ContinuationsWanted: false }) return;
+
         if (snapshot is null
             || string.IsNullOrWhiteSpace(snapshot.Text)
             || !snapshot.Target.IsEditable
@@ -352,11 +369,28 @@ public sealed class CorrectionUiCoordinator
     }
 
     /// <summary>Ignores the finding and its rule, and refreshes every surface showing it.</summary>
+    /// <summary>Raised when the user ignores a remark — from the card or the panel.</summary>
+    public event Action<TextIssue>? IssueIgnored;
+
+    /// <summary>What the user does with remarks, learned over time; null in tests.</summary>
+    public WriteLite.Services.Personal.IssueFeedbackService? Feedback
+    {
+        get => _feedback;
+        set
+        {
+            _feedback = value;
+            _correctionPopup.MuteOffer = value is null ? null : value.ShouldOfferMute;
+        }
+    }
+
+    private WriteLite.Services.Personal.IssueFeedbackService? _feedback;
+
     public void IgnoreIssue(TextIssue issue)
     {
-        _orchestrator?.Ignore.IgnoreIssueUntilTextChanges(issue);
-        _orchestrator?.Ignore.IgnoreRule(issue.RuleId);
-        CompatibilityLogger.Technical("language-engine-ignore", "kind=issue-and-rule");
+        IssueIgnored?.Invoke(issue);
+        // This finding only. Muting a whole kind is the card's separate «Не показывать такие»;
+        // recording the rule here turned spell-checking off after one ignored typo.
+        _orchestrator?.Ignore.IgnoreForSession(issue);
         if (_latestSnapshot is not null)
         {
             var filtered = _latestSnapshot.Issues.Where(i => i != issue && !_orchestrator!.Ignore.IsIgnored(i)).ToList();

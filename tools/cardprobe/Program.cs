@@ -140,6 +140,25 @@ internal static class Program
 
         Console.WriteLine($"  [1] opened      {card.Describe()}");
         Check(target, "1 open", card);
+
+        // ── Scenario 1b: the click reached the field — the caret is inside the word ──
+        // Until Dec 2026 the underline layer swallowed the click, so the caret could never be
+        // put inside a flagged word to fix it by hand.
+        var caret = CaretOffset(field);
+        var sentenceText = ReadText(field);
+        var wordAt = sentenceText.IndexOf(Word, StringComparison.Ordinal);
+        if (caret is null || wordAt < 0)
+        {
+            Notes.Add($"{target}: caret offset not readable — click-through not verified");
+        }
+        else if (caret.Value < wordAt || caret.Value > wordAt + Word.Length)
+        {
+            Failures.Add($"{target}: click on the underlined word left the caret at {caret} (word at {wordAt}..{wordAt + Word.Length})");
+        }
+        else
+        {
+            Console.WriteLine($"  [1b] caret {caret} inside «{Word}» ({wordAt}..{wordAt + Word.Length}) — click reached the field");
+        }
         if (!card.HasApplyCta && !card.HasDictionary)
         {
             Failures.Add($"{target}: opened card offered neither an apply action nor a dictionary action");
@@ -292,6 +311,37 @@ internal static class Program
     {
         var rect = WaitForWordRectangle(field, word, timeout);
         return rect == Rect.Empty ? CardObservation.Absent : OpenCard(host, pid, rect, timeout);
+    }
+
+    private static int? CaretOffset(AutomationElement field)
+    {
+        try
+        {
+            if (!field.TryGetCurrentPattern(TextPattern.Pattern, out var pattern) || pattern is not TextPattern text) return null;
+            var selection = text.GetSelection();
+            if (selection.Length == 0) return null;
+            var probe = text.DocumentRange.Clone();
+            probe.MoveEndpointByRange(System.Windows.Automation.Text.TextPatternRangeEndpoint.End, selection[0], System.Windows.Automation.Text.TextPatternRangeEndpoint.Start);
+            return probe.GetText(-1).Length;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string ReadText(AutomationElement field)
+    {
+        try
+        {
+            return field.TryGetCurrentPattern(TextPattern.Pattern, out var pattern) && pattern is TextPattern text
+                ? text.DocumentRange.GetText(-1)
+                : string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     /// <summary>The point is over the target field, or over WriteLite's own overlay above it.</summary>

@@ -181,7 +181,8 @@
 
                                             <WrapPanel Margin="0,9,0,0">
                                                 <TextBlock Style="{DynamicResource WlOriginalText}"
-                                                           Text="{Binding OriginalDisplay}" />
+                                                           Text="{Binding OriginalDisplay}"
+                                                           TextDecorations="{Binding OriginalDecorations}" />
                                                 <TextBlock Style="{DynamicResource WlChangeArrow}"
                                                            Visibility="{Binding ReplacementVisibility}" />
                                                 <TextBlock Style="{DynamicResource WlReplacementText}"
@@ -189,7 +190,7 @@
                                                            Visibility="{Binding ReplacementVisibility}" />
                                             </WrapPanel>
 
-                                            <TextBlock Text="{Binding Issue.Explanation}"
+                                            <TextBlock Text="{Binding Explanation}"
                                                        Style="{DynamicResource WlExplanation}"
                                                        Margin="0,9,0,0" />
 

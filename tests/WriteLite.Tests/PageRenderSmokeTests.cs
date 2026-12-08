@@ -33,6 +33,9 @@ public sealed class PageRenderSmokeTests
     public void Converter_page_renders() => AssertRenders(() => new ConverterPage());
 
     [TestMethod]
+    public void Translator_page_renders() => AssertRenders(() => new TranslatorPage());
+
+    [TestMethod]
     public void Dictionary_page_renders() => AssertRenders(() => new DictionaryPage());
 
     [TestMethod]

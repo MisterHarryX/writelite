@@ -27,11 +27,19 @@ public partial class App
     /// <summary>The offline translator, shared with the editor.</summary>
     internal MarianTranslator Translator => _translator ??= new MarianTranslator();
 
+    private TranslationService? _translation;
+
+    /// <summary>
+    /// The translation pipeline — protection of links and code, the user's glossary — over the
+    /// offline translator. Every surface translates through this one instance.
+    /// </summary>
+    internal TranslationService Translation => _translation ??= new TranslationService(Translator, new TranslationGlossary());
+
     private bool _fieldActionsSubscribed;
 
     private void InitializeFieldActions(IEditorAiService? rewriter)
     {
-        _fieldActions = new FieldTextActionService(rewriter, Translator);
+        _fieldActions = new FieldTextActionService(rewriter, Translation);
 
         // The language engine explains English mistakes in English; cards show them in Russian.
         var translator = Translator;

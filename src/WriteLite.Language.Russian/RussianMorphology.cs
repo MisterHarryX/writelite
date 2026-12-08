@@ -128,6 +128,63 @@ public sealed class RussianMorphology
         return Tag(info).Contains("intr", StringComparison.Ordinal);
     }
 
+    /// <summary>True when the index records the form as an imperative: «принеси», «позвоните».</summary>
+    public bool IsImperative(string word)
+    {
+        var info = _index.GetInfo(Normalise(word));
+        return info.PartOfSpeech == RussianPartOfSpeech.Verb
+               && Tag(info).Contains("impr", StringComparison.Ordinal);
+    }
+
+    /// <summary>True when the index records the form as a personal first name.</summary>
+    public bool IsFirstName(string word)
+        => Tag(_index.GetInfo(Normalise(word))).Contains("Name", StringComparison.Ordinal);
+
+    /// <summary>True when the index records the form as a patronymic: «Петрович», «Ивановна».</summary>
+    public bool IsPatronymic(string word)
+        => Tag(_index.GetInfo(Normalise(word))).Contains("Patr", StringComparison.Ordinal);
+
+    /// <summary>True when the index records the verb form as transitive.</summary>
+    /// <remarks>
+    /// Positive evidence only: an unknown word or an untagged form is not transitive, so a rule
+    /// that expects a direct object after the verb stays silent rather than guessing.
+    /// </remarks>
+    public bool IsTransitiveVerb(string word)
+    {
+        var info = _index.GetInfo(Normalise(word));
+        if (info.PartOfSpeech is not (RussianPartOfSpeech.Verb or RussianPartOfSpeech.Infinitive))
+        {
+            return false;
+        }
+
+        var tag = Tag(info);
+        return tag.Contains("tran", StringComparison.Ordinal) && !tag.Contains("intr", StringComparison.Ordinal);
+    }
+
+    /// <summary>True when the index records the verb form as imperfective.</summary>
+    public bool IsImperfectiveVerb(string word)
+    {
+        var info = _index.GetInfo(Normalise(word));
+        if (info.PartOfSpeech is not (RussianPartOfSpeech.Verb or RussianPartOfSpeech.Infinitive))
+        {
+            return false;
+        }
+
+        return Tag(info).Contains("impf", StringComparison.Ordinal);
+    }
+
+    /// <summary>True when the index records the verb form as perfective.</summary>
+    public bool IsPerfectiveVerb(string word)
+    {
+        var info = _index.GetInfo(Normalise(word));
+        if (info.PartOfSpeech is not (RussianPartOfSpeech.Verb or RussianPartOfSpeech.Infinitive))
+        {
+            return false;
+        }
+
+        return Tag(info).Contains("perf", StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// True when some noun paradigm in the index explains this spelling.
     /// </summary>
@@ -318,8 +375,56 @@ public sealed class RussianMorphology
         return analysis;
     }
 
+    /// <summary>
+    /// Every slot of the third-person personal pronouns. The index records one case per
+    /// spelling — «него» as the genitive only — and «про него», «на него» then looked like
+    /// government errors and a spelling candidate «него» lost to «небо» (2026-12-08).
+    /// </summary>
+    private static readonly Dictionary<string, RuReading[]> PersonalPronounSlots = BuildPersonalPronounSlots();
+
+    private static Dictionary<string, RuReading[]> BuildPersonalPronounSlots()
+    {
+        static RuReading S(RuCase c, RuGender g) => new(c, RuNumber.Sing, g);
+        static RuReading P(RuCase c) => new(c, RuNumber.Plur, RuGender.None);
+        var masc = new[] { RuGender.Masc, RuGender.Neut };
+        RuReading[] MN(params RuCase[] cases) => cases.SelectMany(c => masc.Select(g => S(c, g))).ToArray();
+        var table = new Dictionary<string, RuReading[]>(StringComparer.Ordinal)
+        {
+            ["он"] = [S(RuCase.Nom, RuGender.Masc)],
+            ["оно"] = [S(RuCase.Nom, RuGender.Neut)],
+            ["она"] = [S(RuCase.Nom, RuGender.Fem)],
+            ["они"] = [P(RuCase.Nom)],
+            ["его"] = MN(RuCase.Gen, RuCase.Acc),
+            ["него"] = MN(RuCase.Gen, RuCase.Acc),
+            ["ему"] = MN(RuCase.Dat),
+            ["нему"] = MN(RuCase.Dat),
+            ["им"] = [.. MN(RuCase.Ins), P(RuCase.Dat)],
+            ["ним"] = [.. MN(RuCase.Ins), P(RuCase.Dat)],
+            ["нём"] = MN(RuCase.Loc),
+            ["нем"] = MN(RuCase.Loc),
+            ["её"] = [S(RuCase.Gen, RuGender.Fem), S(RuCase.Acc, RuGender.Fem)],
+            ["ее"] = [S(RuCase.Gen, RuGender.Fem), S(RuCase.Acc, RuGender.Fem)],
+            ["неё"] = [S(RuCase.Gen, RuGender.Fem), S(RuCase.Acc, RuGender.Fem)],
+            ["нее"] = [S(RuCase.Gen, RuGender.Fem), S(RuCase.Acc, RuGender.Fem)],
+            ["ей"] = [S(RuCase.Dat, RuGender.Fem), S(RuCase.Ins, RuGender.Fem)],
+            ["ней"] = [S(RuCase.Dat, RuGender.Fem), S(RuCase.Ins, RuGender.Fem), S(RuCase.Loc, RuGender.Fem), S(RuCase.Gen, RuGender.Fem)],
+            ["ею"] = [S(RuCase.Ins, RuGender.Fem)],
+            ["нею"] = [S(RuCase.Ins, RuGender.Fem)],
+            ["их"] = [P(RuCase.Gen), P(RuCase.Acc)],
+            ["них"] = [P(RuCase.Gen), P(RuCase.Acc), P(RuCase.Loc)],
+            ["ими"] = [P(RuCase.Ins)],
+            ["ними"] = [P(RuCase.Ins)],
+        };
+        return table;
+    }
+
     private RuAnalysis ComputeNominal(string lower)
     {
+        if (PersonalPronounSlots.TryGetValue(lower, out var personal))
+        {
+            return new RuAnalysis(personal, RuGender.None, true, true);
+        }
+
         var pronoun = RussianPronounParadigm.Analyse(lower);
         if (pronoun.Count > 0)
         {
@@ -342,6 +447,26 @@ public sealed class RussianMorphology
                 var animate = Tag(info).Contains("anim", StringComparison.Ordinal)
                               && !Tag(info).Contains("inan", StringComparison.Ordinal);
                 var lemma = info.Lemma is { Length: > 0 } ? info.Lemma : lower;
+
+                // An indeclinable noun — «метро», «кофе», «пальто» — fills every case slot with
+                // the one spelling. Recording only the stored one made «у метро» look like a
+                // government error, repaired into «у метра».
+                if (Tag(info).Contains("Fixd", StringComparison.Ordinal))
+                {
+                    var number = Tag(info).Contains("plur", StringComparison.Ordinal) ? RuNumber.Plur : RuNumber.Sing;
+
+                    // No gender is claimed: the index's is often absent or a guess for these
+                    // words («сторис», «смузи»), and a wrong one makes «новая сторис» disagree.
+                    var fixedGender = RuGender.None;
+                    var all = new List<RuReading>(12);
+                    foreach (var c in AllCases)
+                    {
+                        all.Add(new RuReading(c, number, fixedGender));
+                        if (number == RuNumber.Sing) all.Add(new RuReading(c, RuNumber.Plur, RuGender.None));
+                    }
+
+                    return new RuAnalysis(all, RuGender.None, animate, true);
+                }
 
                 // Same reason as in Inflect: an adjectival lemma has no noun paradigm, and
                 // running one over it invents slots. «новое» declined as a noun claims «новое»
@@ -419,6 +544,10 @@ public sealed class RussianMorphology
                     return new RuAnalysis(tagged, RuGender.None, false, true);
                 }
 
+                // An «-ой» form keeps its masculine slots even when the index files it as feminine
+                // oblique only: «соляной бунт», «заводской брак» are end-stressed masculines the
+                // dictionary does not list separately. «в столовой завода» is told apart by the
+                // agreement rules' head-and-dependent test instead.
                 return new RuAnalysis(Union(slots, tagged, RuGender.None), RuGender.None, false, true);
             }
 
@@ -529,6 +658,18 @@ public sealed class RussianMorphology
             ? lower[..^2]
             : lower;
 
+        // A masculine past without «-л» — «нёс», «вёз», «мог», «рос», «умер», «принёс» — is
+        // identified by its tag, since its ending says nothing. Every other past form keeps the
+        // suffix and is read from it below.
+        if (pos == RussianPartOfSpeech.Verb && !core.EndsWith("л", StringComparison.Ordinal))
+        {
+            var verbTag = Tag(info);
+            if (verbTag.Contains("past", StringComparison.Ordinal) && verbTag.Contains("masc", StringComparison.Ordinal))
+            {
+                return new RuVerbForm(RuNumber.Sing, RuGender.Masc, RuPerson.None, true, false);
+            }
+        }
+
         if (core.EndsWith("л", StringComparison.Ordinal))
             return new RuVerbForm(RuNumber.Sing, RuGender.Masc, RuPerson.None, true, false);
         if (core.EndsWith("ла", StringComparison.Ordinal))
@@ -609,6 +750,9 @@ public sealed class RussianMorphology
         {
             case RussianPartOfSpeech.Noun:
             {
+                // Nothing to inflect: an indeclinable noun is already in every case.
+                if (Tag(info).Contains("Fixd", StringComparison.Ordinal)) return null;
+
                 var gender = GenderFromTag(Tag(info));
                 var animate = Tag(info).Contains("anim", StringComparison.Ordinal)
                               && !Tag(info).Contains("inan", StringComparison.Ordinal);
@@ -624,7 +768,18 @@ public sealed class RussianMorphology
                     // meaning change of exactly the kind SemanticEditGuard exists to stop.
                     var check = _index.GetInfo(candidate);
                     if (check.PartOfSpeech != RussianPartOfSpeech.Noun) continue;
-                    if (!string.Equals(check.Lemma ?? string.Empty, info.Lemma ?? string.Empty, StringComparison.OrdinalIgnoreCase)) continue;
+
+                    // A different recorded lemma is accepted only when the spelling's own reading
+                    // set carries exactly the slot asked for. The index files «статью» under «стать»
+                    // and «воду» under «вод», so a strict lemma match refused the accusative of
+                    // «статья» and «вода» — the forms every sentence with them uses — while an
+                    // unrelated lexeme that merely shares the spelling has no such reading.
+                    if (!string.Equals(check.Lemma ?? string.Empty, info.Lemma ?? string.Empty, StringComparison.OrdinalIgnoreCase)
+                        && !HasExactReading(candidate, target with { Gender = target.Number == RuNumber.Plur ? RuGender.None : gender }))
+                    {
+                        continue;
+                    }
+
                     return Canonical(candidate);
                 }
 
@@ -642,6 +797,24 @@ public sealed class RussianMorphology
         }
     }
 
+    private static readonly RuCase[] AllCases = [RuCase.Nom, RuCase.Gen, RuCase.Dat, RuCase.Acc, RuCase.Ins, RuCase.Loc];
+
+    private bool HasExactReading(string form, RuReading wanted)
+    {
+        foreach (var reading in Nominal(form).Readings)
+        {
+            if (reading.Case != wanted.Case || reading.Number != wanted.Number) continue;
+            if (wanted.Number == RuNumber.Plur || wanted.Gender == RuGender.None || reading.Gender == wanted.Gender) return true;
+        }
+
+        return false;
+    }
+
+    private static bool SameAdjectivalStem(string a, string b)
+        => RussianAdjectivalParadigm.TrySplit(a.ToLowerInvariant(), out var stemA, out _, out _)
+           && RussianAdjectivalParadigm.TrySplit(b.ToLowerInvariant(), out var stemB, out _, out _)
+           && string.Equals(stemA, stemB, StringComparison.Ordinal);
+
     private string? InflectAdjectivally(string lower, RussianFormIndex.FormInfo info, RuReading target)
     {
         if (!RussianAdjectivalParadigm.TrySplit(lower, out var stem, out var soft, out _)) return null;
@@ -657,9 +830,14 @@ public sealed class RussianMorphology
             // «новым» under a noun lemma and «новом» under the same lemma, while «новый» and
             // «новая» are adjectives — one paradigm split across two labels. Requiring the
             // labels to agree lost exactly the substantivised forms this branch exists for.
+            // The substantivised lemma and the adjective's own are one paradigm under two names —
+            // «новое» and «новый» — so lemmas sharing an adjectival stem count as the same word.
+            // Without this «о новом книге» had no repair: «новом» is filed under «новое» and
+            // «новой» under «новый».
             if (info.Lemma is { Length: > 0 }
                 && check.Lemma is { Length: > 0 }
-                && !string.Equals(check.Lemma, info.Lemma, StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(check.Lemma, info.Lemma, StringComparison.OrdinalIgnoreCase)
+                && !SameAdjectivalStem(info.Lemma, check.Lemma))
             {
                 continue;
             }

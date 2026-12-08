@@ -36,6 +36,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Back / forward. Two quiet icon buttons, disabled when there is
@@ -78,6 +79,18 @@
                          Tag="{x:Static res:Strings.Dict_SearchPlaceholder}"
                          KeyDown="SearchBox_KeyDown"
                          AutomationProperties.Name="{x:Static res:Strings.Dict_SearchAutomation}" />
+
+                <!-- «История словаря»: every word looked up here, with the date of the search. -->
+                <Button x:Name="HistoryButton"
+                        Grid.Column="2"
+                        Style="{DynamicResource WlSecondaryButton}"
+                        Margin="10,0,0,0"
+                        MinHeight="40"
+                        Padding="14,0"
+                        Content="{x:Static res:Strings.Dict_History}"
+                        ToolTip="{x:Static res:Strings.Dict_HistoryTooltip}"
+                        Click="HistoryButton_Click"
+                        AutomationProperties.Name="{x:Static res:Strings.Dict_History}" />
             </Grid>
 
             <!-- The trail so far. One line, no panel: history is context, not a feature. -->
@@ -205,6 +218,27 @@
                     <TextBlock x:Name="SourceText" Style="{DynamicResource WlCaption}"
                                Foreground="{DynamicResource WlTextMuted}"
                                Margin="0,34,0,0" />
+                </StackPanel>
+
+                <!-- ── Search history ───────────────────────────────────────── -->
+                <StackPanel x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,28,0,0" MaxWidth="620" HorizontalAlignment="Left">
+                    <Grid>
+                        <TextBlock Style="{DynamicResource WlMonoLabel}"
+                                   controls:Type.Tracked="{x:Static res:Strings.Dict_HistoryTitle}"
+                                   VerticalAlignment="Center" />
+                        <Button x:Name="ClearHistoryButton"
+                                Style="{DynamicResource WlTextButton}"
+                                HorizontalAlignment="Right"
+                                Content="{x:Static res:Strings.Dict_HistoryClear}"
+                                Click="ClearHistory_Click" />
+                    </Grid>
+                    <TextBlock x:Name="HistoryEmptyText"
+                               Style="{DynamicResource WlSecondary}"
+                               Foreground="{DynamicResource WlTextMuted}"
+                               Text="{x:Static res:Strings.Dict_HistoryEmpty}"
+                               Margin="0,14,0,0"
+                               Visibility="Collapsed" />
+                    <StackPanel x:Name="HistoryList" Margin="0,6,0,0" />
                 </StackPanel>
 
                 <!-- ── Loading ──────────────────────────────────────────────── -->

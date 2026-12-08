@@ -96,6 +96,7 @@ public sealed partial class EditorPage
             var caret = index.OffsetOf(Editor.CaretPosition);
             var text = index.Text;
             if (caret < 0) return;
+            if (!WriteLite.Services.Personal.PredictionPlacement.IsAtEndOfWrittenText(text, caret)) return;
 
             await _writing!.RequestAsync(text, caret, generation, token).ConfigureAwait(false);
         }

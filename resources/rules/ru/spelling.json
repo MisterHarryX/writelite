@@ -129,6 +129,43 @@
       ]
     },
     {
+      "ruleId": "ru.spelling.real-word",
+      "language": "ru",
+      "category": "Typo",
+      "issueCategory": "Orthography",
+      "title": "Похоже на опечатку",
+      "shortMessage": "Редкое слово, не согласующееся с соседними, — вероятно, опечатка в частом слове.",
+      "detailedExplanation": "Опечатка иногда превращает слово в другое существующее слово: «дорогой» → «дрогой» (форма слова «дрога»). Проверка орфографии такое слово пропускает, а согласование начинает «исправлять» соседние слова. Если редкое слово отличается на одну букву или перестановку от частого слова и с частым словом фраза согласуется, WriteLite предлагает исправить опечатку.",
+      "badExamples": [
+        "Как дела, мой дрогой друг?"
+      ],
+      "goodExamples": [
+        "Как дела, мой дорогой друг?"
+      ],
+      "severity": "Warning",
+      "suggestions": [
+        "Проверьте, не опечатка ли это."
+      ],
+      "source": "WriteLite: частотный словарь и согласование словосочетаний.",
+      "safeToApply": false,
+      "implementation": {
+        "engine": "builtin"
+      },
+      "tests": [
+        {
+          "name": "swapped-letters",
+          "input": "Как дела, мой дрогой друг?",
+          "shouldMatch": true,
+          "expectedSuggestion": "дорогой"
+        },
+        {
+          "name": "correct",
+          "input": "Как дела, мой дорогой друг?",
+          "shouldMatch": false
+        }
+      ]
+    },
+    {
       "ruleId": "ru.spelling.unknown-soft",
       "language": "ru",
       "category": "UnknownWord",

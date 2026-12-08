@@ -37,7 +37,7 @@ public partial class App : System.Windows.Application
     /// One instance for both surfaces: it holds a rule catalogue and a reference to the form
     /// index, and a second copy would parse the catalogue again to answer the same questions.
     /// </remarks>
-    private CompositeTextAnalyzer? _fastAnalyzer;
+    private ITextAnalyzer? _fastAnalyzer;
 
     private WritingAssistanceService? _writingAssistance;
 

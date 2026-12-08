@@ -89,6 +89,135 @@ public static class CorrectionCardText
             : Present(issue.Replacement ?? string.Empty, issue.Original);
 
     /// <summary>
+    /// What a card or panel row says about a finding: the rule-of-Russian reason when the
+    /// finding has one (see <see cref="Rules.ErrorLessons"/>), followed by anything personal
+    /// the analyzer added — «вы часто его пишете», «раньше вы исправляли…».
+    /// </summary>
+    /// <remarks>
+    /// Replaces «Слово не найдено в русском орфографическом словаре. Проверьте предложенный
+    /// вариант.», which described the checker rather than the error.
+    /// </remarks>
+    public static string ExplanationFor(TextIssue issue, Rules.ErrorCase? lesson)
+    {
+        var original = issue.Explanation ?? string.Empty;
+        var learned = LearnedNote(issue, lesson);
+        if (lesson is null) return learned is null ? original : original.TrimEnd() + " " + learned;
+
+        var personal = original
+            .Split(". ", StringSplitOptions.RemoveEmptyEntries)
+            .Select(sentence => sentence.Trim().TrimEnd('.'))
+            .Where(sentence => sentence.Contains(" вы ", StringComparison.OrdinalIgnoreCase)
+                               || sentence.StartsWith("Раньше вы", StringComparison.Ordinal))
+            .ToArray();
+        var text = personal.Length == 0
+            ? lesson.Reason
+            : lesson.Reason + " " + string.Join(". ", personal) + ".";
+        return learned is null ? text : text + " " + learned;
+    }
+
+    /// <summary>How many times the user has made the mistake a lesson explains. Set by the app.</summary>
+    public static Func<string, int>? MistakeCount { get; set; }
+
+    /// <summary>How often (and on how many days) the user writes an unknown word. Set by the app.</summary>
+    public static Func<string, (int Count, int Days)>? UnknownUsage { get; set; }
+
+    /// <summary>
+    /// What WriteLite has learned from the user's own text about this finding, or null.
+    /// </summary>
+    /// <remarks>
+    /// Two observations, both offers rather than decisions (adaptation never hides an error):
+    /// a word the user keeps writing that the dictionary lacks is probably theirs — slang, a
+    /// name, a term — and the card says so next to «В словарь»; a mistake they have corrected
+    /// before is named as a repeat, which is where a rule is worth reading.
+    /// </remarks>
+    private static string? LearnedNote(TextIssue issue, Rules.ErrorCase? lesson)
+    {
+        try
+        {
+            if (issue.Category == IssueCategory.Orthography && UnknownUsage is { } usage
+                && DictionaryWordPolicy.ResolveWord(issue) is { } word)
+            {
+                var (count, days) = usage(word);
+                if (count >= 3 && days >= 2)
+                {
+                    return $"Вы пишете «{word}» часто ({count} {RussianPlural.Form(count, "раз", "раза", "раз")}) — если это ваше слово, добавьте его в словарь.";
+                }
+            }
+
+            if (lesson is not null && MistakeCount is { } mistakes)
+            {
+                var before = mistakes(lesson.Lesson.Id);
+                if (before >= 2)
+                {
+                    return $"Такая ошибка у вас уже была {before} {RussianPlural.Form(before, "раз", "раза", "раз")} — правило ниже.";
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // A note is never worth a failed card.
+        }
+
+        return null;
+    }
+
+    /// <summary>The explanation for a finding found in <paramref name="text"/>.</summary>
+    public static string ExplanationFor(TextIssue issue, string? text)
+        => ExplanationFor(issue, Rules.ErrorLessons.Explain(issue, text));
+
+    /// <summary>
+    /// Both sides of a change as the user reads them in their own text. An insertion shows the
+    /// words around the gap — «предложения когда» → «предложения, когда» — instead of «— →
+    /// Добавить запятую», which said what would happen but not where.
+    /// </summary>
+    public static (string Original, string Replacement) DisplayPair(TextIssue issue, string? text)
+    {
+        if (IsInsertion(issue) && text is not null && InsertionContext(issue, text) is { } context)
+        {
+            return context;
+        }
+
+        return (OriginalDisplay(issue), ReplacementDisplay(issue));
+    }
+
+    /// <summary>The words before and after an insertion point, without and with the mark.</summary>
+    internal static (string Original, string Replacement)? InsertionContext(TextIssue issue, string text)
+    {
+        var insert = issue.Replacement ?? string.Empty;
+        var at = issue.Start;
+        if (issue.Length > 0)
+        {
+            // Legacy shape «а» → «а.»: the mark goes after the stored letter.
+            if (insert.Length != issue.Length + 1 || !insert.StartsWith(issue.Original, StringComparison.Ordinal)) return null;
+            at = issue.Start + issue.Length;
+            insert = insert[^1..];
+        }
+
+        if (insert.Length == 0 || insert.Length > 3 || at < 0 || at > text.Length) return null;
+
+        var left = at;
+        while (left > 0 && text[left - 1] is ' ' or '\t' or '\u00A0') left--;
+        var wordStart = left;
+        while (wordStart > 0 && IsWordChar(text[wordStart - 1])) wordStart--;
+
+        var right = at;
+        while (right < text.Length && text[right] is ' ' or '\t' or '\u00A0') right++;
+        var wordEnd = right;
+        while (wordEnd < text.Length && IsWordChar(text[wordEnd])) wordEnd++;
+
+        if (wordStart == left && wordEnd == right) return null;
+
+        var before = text[wordStart..at];
+        var after = text[at..wordEnd];
+        var original = OneLine(before + after).Trim();
+        var replacement = OneLine(before + insert + after).Trim();
+        if (original.Length == 0 || original.Length > 60) return null;
+        return (original, replacement);
+
+        static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c is '-' or '\'';
+    }
+
+    /// <summary>
     /// The shared and changed fragments of a correction, for a card that emphasises what
     /// actually differs.
     /// </summary>

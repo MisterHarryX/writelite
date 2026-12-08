@@ -24,7 +24,7 @@ namespace WriteLite.Services.Grammar;
 /// A sentence with a comma in it is one where a decision was made, and these rules exist for
 /// the sentences where none was.</para>
 /// </remarks>
-public sealed class RussianClauseCommaAnalyzer : GrammarAnalyzerBase
+public sealed partial class RussianClauseCommaAnalyzer : GrammarAnalyzerBase
 {
     private readonly RussianMorphology _morphology;
 
@@ -49,6 +49,7 @@ public sealed class RussianClauseCommaAnalyzer : GrammarAnalyzerBase
         CollectHomogeneousMembers(text, tokens, protectedSpans, issues);
         CollectIndirectQuestions(text, tokens, protectedSpans, issues);
         CollectDanglingGerunds(text, tokens, protectedSpans, issues);
+        CollectBoundaryCommas(text, tokens, protectedSpans, issues);
     }
 
     // ================= dangling gerund phrases =================================
@@ -497,7 +498,7 @@ public sealed class RussianClauseCommaAnalyzer : GrammarAnalyzerBase
                 continue;
             }
 
-            if (!rightSubject && commaIndex >= 0)
+            if (!rightSubject && commaIndex >= 0 && !PredicatesDisagree(tokens, i))
             {
                 issues.Add(new TextIssue(
                     commaIndex,
@@ -599,6 +600,30 @@ public sealed class RussianClauseCommaAnalyzer : GrammarAnalyzerBase
             {
                 verb = true;
                 intransitive = _morphology.IsIntransitiveVerb(value);
+
+                // A noun already passed — «и город сразу стал тише» — could not be counted while
+                // it might still have been an object; an intransitive verb agreeing with it makes
+                // it this clause's subject after the fact.
+                if (!subject && !_morphology.IsTransitiveVerb(value))
+                {
+                    for (var b = index + 1; b < j && !subject; b++)
+                    {
+                        if (b > index + 1 && Prepositions.Contains(tokens[b - 1].Value.ToLowerInvariant())) continue;
+                        if (!_morphology.IsNoun(tokens[b].Value)) continue;
+                        var nominal = _morphology.Nominal(tokens[b].Value);
+                        foreach (var r in nominal.Readings)
+                        {
+                            if (r.Case != RuCase.Nom || r.Number != form.Value.Number) continue;
+                            if (!form.Value.IsPast || form.Value.Number == RuNumber.Plur || form.Value.Gender == RuGender.None
+                                || form.Value.Gender == (nominal.LexicalGender != RuGender.None ? nominal.LexicalGender : r.Gender))
+                            {
+                                subject = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
                 continue;
             }
 
@@ -627,6 +652,49 @@ public sealed class RussianClauseCommaAnalyzer : GrammarAnalyzerBase
         }
 
         return (verb, subject);
+    }
+
+    /// <summary>
+    /// True when the nearest finite verbs either side of the conjunction cannot share a subject:
+    /// «Солнце село, и стало прохладно» — feminine past against neuter past. Homogeneous
+    /// predicates agree with the one subject they share; two that disagree are two clauses, and
+    /// the comma between them stays even though the second has no subject to show.
+    /// </summary>
+    private bool PredicatesDisagree(List<RussianToken> tokens, int conjunction)
+    {
+        RuVerbForm? left = null, right = null;
+        for (var j = conjunction - 1; j >= 0 && left is null; j--)
+        {
+            if (_morphology.Verb(tokens[j].Value) is { IsInfinitive: false } f
+                && _morphology.PartOfSpeech(tokens[j].Value) != RussianPartOfSpeech.Gerund) left = f;
+        }
+
+        for (var j = conjunction + 1; j < tokens.Count && right is null; j++)
+        {
+            if (_morphology.Verb(tokens[j].Value) is { IsInfinitive: false } f
+                && _morphology.PartOfSpeech(tokens[j].Value) != RussianPartOfSpeech.Gerund) right = f;
+        }
+
+        // «и стало прохладно», «и было тихо»: a link verb with a predicative adverb heads an
+        // impersonal clause of its own, whatever it shares in form with the verb before it.
+        for (var j = conjunction + 1; j + 1 < tokens.Count && j <= conjunction + 2; j++)
+        {
+            if (_morphology.Lemma(tokens[j].Value) is "стать" or "быть" or "становиться"
+                && _morphology.PartOfSpeech(tokens[j + 1].Value) == RussianPartOfSpeech.Adverb
+                && tokens[j + 1].Value.EndsWith("о", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        if (left is not { } l || right is not { } r) return false;
+        if (l.Number != r.Number) return true;
+        if (l.IsPast && r.IsPast)
+        {
+            return l.Gender != RuGender.None && r.Gender != RuGender.None && l.Gender != r.Gender;
+        }
+
+        return !l.IsPast && !r.IsPast && l.Person != RuPerson.None && r.Person != RuPerson.None && l.Person != r.Person;
     }
 
     /// <summary>The offset of a comma immediately before the conjunction, or -1.</summary>

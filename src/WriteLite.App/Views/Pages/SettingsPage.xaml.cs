@@ -50,6 +50,7 @@ public partial class SettingsPage : UserControl
         ChkLexical.IsChecked = settings.LexicalCardEnabled;
         ChkFieldPrediction.IsChecked = settings.FieldPredictionEnabled;
         ChkMinimizeDup.IsChecked = settings.MinimizeUnderlineDuplication;
+        ChkTeachingMode.IsChecked = settings.TeachingMode;
         TxtIdleGrace.Text = settings.EditingIdleGraceSeconds.ToString();
         ChkLocalAi.IsChecked = settings.LocalAiEnabled;
         ChkPreferQwen.IsChecked = settings.PreferQwen;
@@ -57,7 +58,46 @@ public partial class SettingsPage : UserControl
         TxtQwenEndpoint.Text = settings.QwenEndpoint ?? string.Empty;
         UpdateLocalAiHint();
         BuildIssueKindList();
+        ShowAdaptation();
         _loading = false;
+    }
+
+    /// <summary>Lists the kinds adaptation has quieted and the continuation state.</summary>
+    private void ShowAdaptation()
+    {
+        var feedback = WriteLite.Services.Personal.IssueFeedbackService.Current;
+        if (feedback is null)
+        {
+            AdaptationSummary.Text = "Адаптация начнёт работать после первых замечаний в других программах.";
+            ResetAdaptationButton.IsEnabled = false;
+            return;
+        }
+
+        var lines = new List<string>();
+        foreach (var (kindId, stats) in feedback.All)
+        {
+            if (IssueKindCatalog.Find(kindId) is not { } kind) continue;
+            if (WriteLite.Services.Personal.IssueFeedbackService.IsOffered(stats))
+            {
+                lines.Add($"• «{kind.Title}» — вы пропустили {stats.Ignored} раз; карточка предлагает скрыть такие (подчёркивание остаётся, пока вы не решите).");
+            }
+        }
+
+        if (!feedback.ContinuationsWanted)
+        {
+            lines.Add("• Подсказки продолжения фразы в других программах приостановлены — вы их не принимали.");
+        }
+
+        AdaptationSummary.Text = lines.Count == 0
+            ? "Все замечания показываются и подчёркиваются как обычно."
+            : string.Join(Environment.NewLine, lines);
+        ResetAdaptationButton.IsEnabled = feedback.All.Count > 0;
+    }
+
+    private void ResetAdaptation_Click(object sender, RoutedEventArgs e)
+    {
+        WriteLite.Services.Personal.IssueFeedbackService.Current?.Reset();
+        ShowAdaptation();
     }
 
     /// <summary>
@@ -179,6 +219,7 @@ public partial class SettingsPage : UserControl
         _settings.LexicalCardEnabled = ChkLexical.IsChecked == true;
         _settings.FieldPredictionEnabled = ChkFieldPrediction.IsChecked == true;
         _settings.MinimizeUnderlineDuplication = ChkMinimizeDup.IsChecked == true;
+        _settings.TeachingMode = ChkTeachingMode.IsChecked == true;
         if (int.TryParse(TxtIdleGrace.Text, out var idleSec))
         {
             _settings.EditingIdleGraceSeconds = (int)Math.Clamp(idleSec, 2, 30);

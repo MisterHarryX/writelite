@@ -23,6 +23,17 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
     private ContextualCorrectionRefiner? _refiner = SharedRefiner.Value;
 
     /// <summary>
+    /// Grammatical fit of a candidate in its slot — preposition, numeral, modifiers, the noun
+    /// after it — over the checker's own form index. Null when the checker has none.
+    /// </summary>
+    private Grammar.RussianContextFit? ContextFit => _contextFit ??=
+        (spellChecker as LocalSpellChecker)?.RussianFormIndex is { } index
+            ? new Grammar.RussianContextFit(new WriteLite.Language.Russian.RussianMorphology(index))
+            : null;
+
+    private Grammar.RussianContextFit? _contextFit;
+
+    /// <summary>
     /// The user's personal style library, or null. When set and «Мой стиль» is on, candidates
     /// are reordered by what this user has meant before.
     /// </summary>
@@ -65,6 +76,7 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
         var protectedSpans = ProtectedTextSpans.Find(text);
         var issues = new List<TextIssue>();
         IReadOnlyList<Translation.LanguageSegment>? segments = null;
+        List<Grammar.RussianToken>? tokens = null;
 
         foreach (Match match in WordRegex().Matches(text))
         {
@@ -74,6 +86,18 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
                 || ProtectedTextSpans.IsTechnicalToken(match.Value)
                 || ShouldSkipToken(match.Value))
             {
+                continue;
+            }
+
+            // A stress mark («слы́шать») or a soft hyphen («ес­ли») is part of the word — text
+            // copied from dictionaries and typeset pages carries them. Split at them, the word
+            // became two non-words and «шать» was "corrected" to «жать». The bare word is
+            // checked; if it is still unknown, marked-up text is not flagged at all.
+            if (match.Value.IndexOfAny(['\u0301', '\u00AD']) >= 0)
+            {
+                var bare = match.Value.Replace("\u0301", string.Empty).Replace("\u00AD", string.Empty);
+                var bareLanguage = DetectLanguage(bare);
+                if (bareLanguage is not null) _ = checkWord(bare, bareLanguage.Value, cancellationToken);
                 continue;
             }
 
@@ -132,6 +156,31 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
                 && personal.Reason != Personal.PersonalRankReason.LearnedCorrection)
             {
                 suggestions = _refiner.Rerank(text, match.Index, match.Length, suggestions, cancellationToken);
+            }
+
+            // «на неделч» → «неделю», not «неделя»: of the forms the lexicon offers, or other
+            // forms of its first choice as close to what was typed, the one the slot takes wins.
+            if (personal.Reason != Personal.PersonalRankReason.LearnedCorrection
+                && suggestions.Count > 0
+                && !MixesScripts(suggestions)
+                && match.Value.All(IsRussianLetter)
+                && ContextFit is { } fit)
+            {
+                tokens ??= Grammar.RussianTokens.Split(text);
+                var tokenIndex = tokens.FindIndex(t => t.Start == match.Index);
+                if (tokenIndex >= 0)
+                {
+                    suggestions = fit.Rerank(text, tokens, tokenIndex, match.Value, suggestions);
+                }
+            }
+
+            if (personal.Reason != Personal.PersonalRankReason.LearnedCorrection
+                && suggestions.Count > 0
+                && match.Value.All(IsRussianLetter)
+                && !suggestions[0].Any(IsEnglishLetter)
+                && !LooksLikeATypo(text, match.Index, match.Value, suggestions[0]))
+            {
+                continue;
             }
 
             var personalTop = personal.Reason != Personal.PersonalRankReason.None
@@ -362,6 +411,115 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
         };
     }
 
+    /// <summary>A candidate needs this frequency rank or better to be offered two edits away.</summary>
+    private const int DistantCandidateRank = 20_000;
+
+    /// <summary>
+    /// Whether an unknown word with this best candidate is worth a card at all.
+    /// </summary>
+    /// <remarks>
+    /// Measured on 3 000 sentences of edited Russian from Wiktionary (2026-12-08): 1 227 of 1 594
+    /// findings on that correct text were "typos", and nearly all were one of two kinds.
+    /// <list type="bullet">
+    /// <item>A capitalised word inside a sentence — «Уффици», «Ковякин», «Уиткофф» — is a name the
+    /// dictionary does not know, and the "correction" was a common word that happens to be
+    /// close («Улитковый»). Such a word is reported only when the candidate is itself a known
+    /// name one edit away: «Ломоносава» → «Ломоносова».</item>
+    /// <item>A rare but correct word — «сыроедческих», «вибропресса» — got a candidate two or
+    /// more edits away that is a different word. Real typos are overwhelmingly one edit; two
+    /// are accepted only for a common word.</item>
+    /// </list>
+    /// </remarks>
+    private bool LooksLikeATypo(string text, int start, string word, string best)
+    {
+        var index = (spellChecker as LocalSpellChecker)?.RussianFormIndex;
+        if (index is null) return true;
+
+        var lowerWord = word.ToLowerInvariant();
+        var lowerBest = best.ToLowerInvariant();
+
+        // Splitting one word into two is right for «потомучто», «вобщем», «какбудто» — a
+        // function word glued to its neighbour — and wrong for a compound: «кинонаграду» →
+        // «кино награду», «ножеточка» → «ноже точка», «труповозка» → «тру повозка». A part
+        // must be a function word or a common word of four letters or more, and a first part
+        // ending in the linking «о»/«е» marks a compound, not two words.
+        if (lowerBest.Contains(' '))
+        {
+            var parts = lowerBest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2
+                && parts[0].Length >= 3 && parts[0][^1] is 'о' or 'е'
+                && !FunctionWords.Contains(parts[0]) && !FunctionWords.Contains(parts[1]))
+            {
+                return false;
+            }
+
+            foreach (var part in parts)
+            {
+                if (FunctionWords.Contains(part)) continue;
+                var partRank = index.GetInfo(part).FrequencyRank;
+                if (part.Length < 4 || partRank <= 0 || partRank > DistantCandidateRank) return false;
+            }
+
+            return true;
+        }
+
+        var distance = Grammar.RussianContextFit.Distance(lowerWord, lowerBest);
+
+        // Two edits that are one spelling confusion — «Иркуцке», «подпеську», «Ниросеть»,
+        // «Тарковскава» — are the commonest real mistakes, not the noise of a rare word.
+        var plausible = distance <= 1
+                        || Grammar.RussianContextFit.Distance(SpellingFold(lowerWord), SpellingFold(lowerBest)) <= 1;
+        var info = index.GetInfo(lowerBest);
+
+        if (char.IsUpper(word[0]) && !Grammar.RussianTokens.IsSentenceStart(text, start))
+        {
+            if (word.Length > 1 && word.All(char.IsUpper)) return false;
+            const WriteLite.Language.Russian.RussianFormFlags nameLike =
+                WriteLite.Language.Russian.RussianFormFlags.ProperName
+                | WriteLite.Language.Russian.RussianFormFlags.Borrowing
+                | WriteLite.Language.Russian.RussianFormFlags.Slang;
+            return plausible && (info.Flags & nameLike) != 0;
+        }
+
+        if (plausible) return true;
+        return info.FrequencyRank > 0 && info.FrequencyRank <= DistantCandidateRank;
+    }
+
+    private static readonly HashSet<string> FunctionWords = new(StringComparer.Ordinal)
+    {
+        "в", "во", "на", "по", "за", "из", "от", "до", "с", "со", "к", "ко", "у", "о", "об", "при", "про",
+        "без", "для", "над", "под", "через", "не", "ни", "и", "а", "но", "или", "что", "чтобы", "как",
+        "так", "то", "же", "бы", "ли", "уж", "вот", "всё", "все", "потому", "поэтому", "тоже", "также",
+        "будто", "когда", "если", "где", "куда", "общем", "целом", "течение", "продолжение", "силу",
+        "связи", "виду", "кто", "это", "ещё", "еще", "либо", "нибудь", "таки",
+    };
+
+    /// <summary>
+    /// Folds the confusions Russian spelling is made of: unstressed «о/а» and «е/и/я», «тс/тьс»
+    /// for «ц», soft and hard signs, doubled consonants.
+    /// </summary>
+    internal static string SpellingFold(string word)
+    {
+        var w = word.Replace("тьс", "ц").Replace("тс", "ц").Replace("дс", "ц");
+        var builder = new System.Text.StringBuilder(w.Length);
+        foreach (var c in w)
+        {
+            var folded = c switch
+            {
+                'о' => 'а',
+                'е' or 'ё' or 'я' or 'э' => 'и',
+                'ы' => 'и',
+                'ь' or 'ъ' => '\0',
+                _ => c,
+            };
+            if (folded == '\0') continue;
+            if (builder.Length > 0 && builder[^1] == folded && !"аиуи".Contains(folded)) continue;
+            builder.Append(folded);
+        }
+
+        return builder.ToString();
+    }
+
     private static bool ShouldSkipToken(string value)
     {
         if (value.Length <= 1) return true;
@@ -373,6 +531,6 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
 
     /// <summary>Underscore is part of a token here — real-word detection scans host
     /// identifiers (snake_case and friends), not dictionary words.</summary>
-    [GeneratedRegex(@"[\p{L}_][\p{L}\p{N}_]*", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"[\p{L}_][\p{L}\p{N}_\u0301\u00AD]*", RegexOptions.CultureInvariant)]
     private static partial Regex WordRegex();
 }

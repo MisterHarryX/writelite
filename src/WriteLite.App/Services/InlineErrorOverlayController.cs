@@ -12,20 +12,155 @@ public sealed class InlineErrorOverlayController : IDisposable
     private readonly InlineGeometryCache _geometryCache = new();
     private CancellationTokenSource? _updateCts;
     private TextSnapshot? _currentSnapshot;
+    private readonly System.Windows.Threading.DispatcherTimer _scrollSettle;
+    private readonly System.Windows.Threading.DispatcherTimer _drift;
+    private (TextIssue Issue, System.Windows.Rect Rect)? _probe;
+    private bool _probing;
+    private int _updating;
 
     public InlineErrorOverlayController(InlineErrorOverlayWindow window, ITextRangeGeometryProvider geometryProvider)
     {
         _window = window;
         _geometryProvider = geometryProvider;
         _window.IssueClicked += OnWindowIssueClicked;
+        _scrollSettle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+        _scrollSettle.Tick += (_, _) =>
+        {
+            _scrollSettle.Stop();
+            Redraw("scroll");
+        };
+        _drift = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        _drift.Tick += async (_, _) => await CheckDriftAsync();
+    }
+
+    /// <summary>Whether underlines are drawn at all — the pen menu's «Скрыть подчёркивания».</summary>
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled == value) return;
+            _enabled = value;
+            if (!value)
+            {
+                _window.Hide();
+                _drift.Stop();
+            }
+            else if (_currentSnapshot is { } snapshot)
+            {
+                _ = UpdateAsync(snapshot);
+            }
+        }
+    }
+
+    private bool _enabled = true;
+
+    /// <summary>
+    /// A click went through to the field at this physical point. Raises <see cref="IssueClicked"/>
+    /// when it landed on an underlined word; returns whether it did.
+    /// </summary>
+    public bool TryClickAt(System.Windows.Point physicalScreenPoint)
+    {
+        if (!_enabled || !_window.TryHitTestPhysical(physicalScreenPoint, out var issue, out var anchor) || issue is null)
+        {
+            return false;
+        }
+
+        CompatibilityLogger.Technical("inline-issue-clicked", $"rule={issue.RuleId} via=hook");
+        OnWindowIssueClicked(this, new InlineIssueClickedEventArgs(issue, anchor));
+        return true;
+    }
+
+    /// <summary>True when the point is over the field the underlines are drawn for.</summary>
+    public bool IsOverField(System.Windows.Point physicalScreenPoint)
+        => _window.IsVisible && _currentSnapshot is { } snapshot && snapshot.Target.Bounds.Contains(physicalScreenPoint);
+
+    /// <summary>
+    /// The wheel turned over the field: the text under the underlines has moved. Hide them at
+    /// once and draw them again where the text is once scrolling stops.
+    /// </summary>
+    /// <remarks>
+    /// Scrolling changes neither the text nor the field's bounds, so no snapshot follows it and
+    /// the geometry cache — keyed by both — kept handing back the old rectangles: underlines sat
+    /// on empty space and under the wrong words until the next edit.
+    /// </remarks>
+    public void NotifyScrolled()
+    {
+        if (!_enabled || _currentSnapshot is null) return;
+        _window.Hide();
+        _scrollSettle.Stop();
+        _scrollSettle.Start();
+    }
+
+    private void Redraw(string reason)
+    {
+        if (!_enabled || _currentSnapshot is not { } snapshot) return;
+        _geometryCache.Clear();
+        _probe = null;
+        CompatibilityLogger.Technical("inline-geometry-redraw", $"reason={reason}");
+        _ = UpdateAsync(snapshot, forceRedraw: true);
+    }
+
+    /// <summary>
+    /// Re-reads one underlined word's position and redraws everything when it has moved —
+    /// scrolling by keyboard or scrollbar, a resized window, a reflowed layout.
+    /// </summary>
+    private async Task CheckDriftAsync()
+    {
+        if (_probing || _updating > 0 || !_enabled || _probe is not { } probe || _currentSnapshot is not { } snapshot || !_window.IsVisible)
+        {
+            return;
+        }
+
+        _probing = true;
+        try
+        {
+            var now = await _geometryProvider.GetRectanglesAsync(
+                snapshot.Target.Element, probe.Issue.Start, probe.Issue.Length, CancellationToken.None).ConfigureAwait(true);
+            if (!ReferenceEquals(_currentSnapshot, snapshot) || now.Count == 0) return;
+
+            var moved = Math.Abs(now[0].X - probe.Rect.X) > 2 || Math.Abs(now[0].Y - probe.Rect.Y) > 2;
+            if (moved) Redraw("drift");
+        }
+        catch (Exception exception)
+        {
+            CompatibilityLogger.Technical("inline-drift-probe-failed", $"type={exception.GetType().Name}");
+        }
+        finally
+        {
+            _probing = false;
+        }
     }
 
     public event EventHandler<InlineIssueClickedEventArgs>? IssueClicked;
 
-    public async Task UpdateAsync(TextSnapshot snapshot)
+    public async Task UpdateAsync(TextSnapshot snapshot) => await UpdateAsync(snapshot, forceRedraw: false);
+
+    private async Task UpdateAsync(TextSnapshot snapshot, bool forceRedraw)
+    {
+        _updating++;
+        try
+        {
+            await UpdateCoreAsync(snapshot, forceRedraw);
+        }
+        finally
+        {
+            _updating--;
+        }
+    }
+
+    private async Task UpdateCoreAsync(TextSnapshot snapshot, bool forceRedraw)
     {
         var previousSnapshot = _currentSnapshot;
-        var canRetainExisting = previousSnapshot is not null
+        if (!_enabled)
+        {
+            _currentSnapshot = snapshot;
+            _window.Hide();
+            return;
+        }
+
+        var canRetainExisting = !forceRedraw
+            && previousSnapshot is not null
             && previousSnapshot.Target.Identity == snapshot.Target.Identity
             && string.Equals(previousSnapshot.Text, snapshot.Text, StringComparison.Ordinal);
         _updateCts?.Cancel();
@@ -159,6 +294,18 @@ public sealed class InlineErrorOverlayController : IDisposable
             }
 
             _window.ShowIssues(snapshot.Target.Bounds, geometries);
+            _probe = null;
+            for (var index = 0; index < inlineIssues.Length; index++)
+            {
+                if (inlineIssues[index].Length > 0 && rectangles[index].Count > 0)
+                {
+                    _probe = (inlineIssues[index], rectangles[index][0]);
+                    break;
+                }
+            }
+
+            if (_probe is null) _drift.Stop();
+            else if (!_drift.IsEnabled) _drift.Start();
             CompatibilityLogger.Technical("inline-geometry-created",
                 $"target={snapshot.Target.Identity.RuntimeId} generation={snapshot.GenerationId} request={snapshot.RequestId} geometryCount={geometries.Count}");
             var firstRect = geometries.SelectMany(geometry => geometry.Rectangles).FirstOrDefault();
@@ -182,7 +329,12 @@ public sealed class InlineErrorOverlayController : IDisposable
         }
     }
 
-    public void Hide() => _window.Hide();
+    public void Hide()
+    {
+        _drift.Stop();
+        _scrollSettle.Stop();
+        _window.Hide();
+    }
 
     private void OnWindowIssueClicked(object? sender, InlineIssueClickedEventArgs args)
     {
@@ -244,6 +396,8 @@ public sealed class InlineErrorOverlayController : IDisposable
     {
         _updateCts?.Cancel();
         _updateCts?.Dispose();
+        _drift.Stop();
+        _scrollSettle.Stop();
         _geometryCache.Clear();
         _window.Hide();
         _window.IssueClicked -= OnWindowIssueClicked;

@@ -52,7 +52,28 @@ public partial class DictionaryPage : UserControl
     public DictionaryPage()
     {
         InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            // A page with nothing looked up yet opens on what was looked up before.
+            if (Article.Visibility != Visibility.Visible && LoadingState.Visibility != Visibility.Visible
+                && SearchHistory.Count > 0)
+            {
+                ShowHistory();
+            }
+        };
     }
+
+    /// <summary>
+    /// «История словаря». In memory until the app binds the on-disk history, so a page built
+    /// by a test never writes into the user's real one.
+    /// </summary>
+    public DictionarySearchHistory SearchHistory
+    {
+        get => _searchHistory ??= DictionarySearchHistory.CreateEmpty();
+        set => _searchHistory = value;
+    }
+
+    private DictionarySearchHistory? _searchHistory;
 
     public void Bind(ILexicalKnowledgeService lexical, TranslationIndex? translations = null)
     {
@@ -121,6 +142,7 @@ public partial class DictionaryPage : UserControl
         }
 
         SearchBox.Text = word;
+        HistoryPanel.Visibility = Visibility.Collapsed;
         var detected = language == LexicalLanguage.Unknown ? _languages.DetectWord(word) : language;
 
         var request = new LexicalLookupRequest(
@@ -155,6 +177,7 @@ public partial class DictionaryPage : UserControl
             if (recordHistory)
             {
                 PushHistory(word, detected);
+                SearchHistory.Record(word, detected.ToString());
             }
 
             Render(result, detected, translations);
@@ -498,6 +521,121 @@ public partial class DictionaryPage : UserControl
 
         TrailText.Text = (start > 0 ? "… → " : string.Empty) + string.Join(" → ", trail);
         TrailText.Visibility = Visibility.Visible;
+    }
+
+    // ── «История словаря» ─────────────────────────────────────────────────────
+
+    private void HistoryButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (HistoryPanel.Visibility == Visibility.Visible)
+        {
+            HistoryPanel.Visibility = Visibility.Collapsed;
+            if (_history.Count > 0 && _historyIndex >= 0) Article.Visibility = Visibility.Visible;
+            else LookupEmptyState.Visibility = Visibility.Visible;
+            return;
+        }
+
+        ShowHistory();
+    }
+
+    /// <summary>Shows the searches, newest first, under «Сегодня», «Вчера» and dated headings.</summary>
+    internal void ShowHistory()
+    {
+        _lookupCancellation?.Cancel();
+        Article.Visibility = Visibility.Collapsed;
+        LoadingState.Visibility = Visibility.Collapsed;
+        LookupEmptyState.Visibility = Visibility.Collapsed;
+        RenderHistory();
+        HistoryPanel.Visibility = Visibility.Visible;
+        Motion.Reveal(HistoryPanel);
+    }
+
+    private void RenderHistory()
+    {
+        HistoryList.Children.Clear();
+        var items = SearchHistory.Snapshot();
+        HistoryEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearHistoryButton.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        var now = DateTimeOffset.Now;
+        string? day = null;
+        foreach (var item in items)
+        {
+            var label = DictionarySearchHistory.DayLabel(item.LastSearched, now);
+            if (label != day)
+            {
+                day = label;
+                var heading = new System.Windows.Controls.TextBlock { Text = label, Margin = new Thickness(0, 18, 0, 4) };
+                heading.SetResourceReference(StyleProperty, "WlCaption");
+                heading.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "WlTextMuted");
+                HistoryList.Children.Add(heading);
+            }
+
+            HistoryList.Children.Add(BuildHistoryRow(item));
+        }
+    }
+
+    private FrameworkElement BuildHistoryRow(DictionarySearch item)
+    {
+        var row = new System.Windows.Controls.Grid { Margin = new Thickness(0, 2, 0, 2) };
+        row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+
+        var word = new System.Windows.Controls.Button
+        {
+            Content = item.Word,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+            FontSize = 15,
+            ToolTip = "Открыть статью",
+        };
+        word.SetResourceReference(StyleProperty, "WlTextButton");
+        word.Click += (_, _) =>
+        {
+            var language = Enum.TryParse<LexicalLanguage>(item.Language, out var parsed) ? parsed : LexicalLanguage.Unknown;
+            _ = LookupAsync(item.Word, language, recordHistory: true);
+        };
+        System.Windows.Automation.AutomationProperties.SetName(word, item.Word);
+        row.Children.Add(word);
+
+        var when = item.LastSearched.LocalDateTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        var meta = new System.Windows.Controls.TextBlock
+        {
+            Text = item.Count > 1
+                ? $"{when} · {item.Count} {RussianPlural.Form(item.Count, "раз", "раза", "раз")}"
+                : when,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(16, 0, 10, 0),
+            ToolTip = item.LastSearched.LocalDateTime.ToString("d MMMM yyyy, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("ru-RU")),
+        };
+        meta.SetResourceReference(StyleProperty, "WlMonoValue");
+        meta.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "WlTextSubtle");
+        System.Windows.Controls.Grid.SetColumn(meta, 1);
+        row.Children.Add(meta);
+
+        var remove = new System.Windows.Controls.Button
+        {
+            Content = "×",
+            Width = 26,
+            Height = 26,
+            ToolTip = "Убрать из истории",
+        };
+        remove.SetResourceReference(StyleProperty, "WlIconButton");
+        remove.Click += (_, _) =>
+        {
+            SearchHistory.Remove(item.Word);
+            RenderHistory();
+        };
+        System.Windows.Automation.AutomationProperties.SetName(remove, "Убрать «" + item.Word + "» из истории");
+        System.Windows.Controls.Grid.SetColumn(remove, 2);
+        row.Children.Add(remove);
+        return row;
+    }
+
+    private void ClearHistory_Click(object sender, RoutedEventArgs e)
+    {
+        SearchHistory.Clear();
+        RenderHistory();
     }
 
     // ── Presentation helpers ─────────────────────────────────────────────────

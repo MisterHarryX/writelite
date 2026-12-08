@@ -201,6 +201,16 @@ public sealed class PersonalStyleService : IDisposable
     }
 
     /// <summary>Forgets everything the library has learned, on disk too.</summary>
+    /// <summary>
+    /// How often the user writes this unknown word, from their own text — the signal behind
+    /// the card's «вы часто пишете это слово» offer. (0, 0) when learning is off or it is new.
+    /// </summary>
+    public (int Count, int Days) UnknownUsage(string word)
+    {
+        if (string.IsNullOrWhiteSpace(word)) return (0, 0);
+        lock (_gate) return _model.UnknownUsage(word);
+    }
+
     public void Reset()
     {
         lock (_gate) _model.Reset();
@@ -217,7 +227,95 @@ public sealed class PersonalStyleService : IDisposable
 
         // Only the tail matters, and the tail is all that should be scanned on a keystroke.
         var tail = textBeforeCaret.Length <= 400 ? textBeforeCaret : textBeforeCaret[^400..];
-        lock (_gate) return _model.Predict(tail);
+        WordPrediction? personal;
+        lock (_gate) personal = _model.Predict(tail);
+        return personal ?? GeneralCompletion(tail);
+    }
+
+    /// <summary>
+    /// Grammatical fit of a word in its slot, so a general completion is the form the sentence
+    /// takes — «с друз» → «друзьями», not «друзья». Null when no form index is available.
+    /// </summary>
+    internal Grammar.RussianContextFit? ContextFit { get; set; }
+
+    /// <summary>The general vocabulary consulted when the library has no word; null in tests that want none.</summary>
+    internal GeneralVocabulary? Vocabulary { get; set; }
+
+    /// <summary>Use the shipped frequency list (loaded on first need) when <see cref="Vocabulary"/> is unset.</summary>
+    internal bool UseGeneralVocabulary { get; set; }
+
+    /// <summary>Letters typed before a general completion is offered.</summary>
+    public const int GeneralPrefixLength = 3;
+
+    /// <summary>
+    /// Completes the word being typed from the general vocabulary when the user's own library
+    /// cannot: the commonest forms starting with what was typed, weighted by how well each fits
+    /// the sentence, offered only when one clearly leads.
+    /// </summary>
+    /// <remarks>
+    /// The bar is a clear majority — a guess that changes every keystroke is noise at the caret —
+    /// and a word the spelling lexicon rejects is never offered.
+    /// </remarks>
+    private WordPrediction? GeneralCompletion(string tail)
+    {
+        if (tail.Length == 0 || !char.IsLetter(tail[^1])) return null;
+        var vocabulary = Vocabulary ?? (UseGeneralVocabulary ? GeneralVocabulary.Shared : null);
+        if (vocabulary is null) return null;
+
+        var start = tail.Length;
+        while (start > 0 && (char.IsLetter(tail[start - 1]) || tail[start - 1] == '-')) start--;
+        var prefix = tail[start..];
+        if (prefix.Length < GeneralPrefixLength || !prefix.All(c => c is >= 'а' and <= 'я' or >= 'А' and <= 'Я' or 'ё' or 'Ё' or '-')) return null;
+
+        var lower = prefix.ToLowerInvariant();
+        var candidates = vocabulary.StartingWith(lower, 16)
+            .Where(c => c.Word.Length >= lower.Length + 2 && _isKnownWord(c.Word))
+            .ToList();
+        if (candidates.Count == 0) return null;
+
+        List<Grammar.RussianToken>? tokens = null;
+        var tokenIndex = -1;
+        if (ContextFit is not null)
+        {
+            tokens = Grammar.RussianTokens.Split(tail);
+            tokenIndex = tokens.FindIndex(t => t.Start == start);
+        }
+
+        // When some form fits the sentence, the ones that do not are out of the running: a
+        // frequent «друзья» must not drown the only right form after «о» — «друзьях».
+        var fits = candidates.Select(c => ContextFit is not null && tokens is not null && tokenIndex >= 0
+            ? ContextFit.Score(tail, tokens, tokenIndex, c.Word)
+            : 0).ToList();
+        var anyFits = fits.Any(f => f > 0);
+
+        double total = 0, best = 0, second = 0;
+        string? bestWord = null;
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var (word, count) = candidates[i];
+            var fit = fits[i];
+            if (anyFits && fit < 0) continue;
+            var weight = count * (fit > 0 ? 3.0 : 1.0);
+
+            total += weight;
+            if (weight > best)
+            {
+                second = best;
+                best = weight;
+                bestWord = word;
+            }
+            else if (weight > second)
+            {
+                second = weight;
+            }
+        }
+
+        if (bestWord is null || total <= 0) return null;
+        var share = best / total;
+        if (share < 0.45 || best < second * 1.8) return null;
+
+        var completed = prefix + bestWord[prefix.Length..];
+        return new WordPrediction(completed, bestWord[prefix.Length..], Math.Round(share, 3), false);
     }
 
     /// <summary>A spelling checker's candidates, reordered by this user's history. Unchanged when the mode is off.</summary>

@@ -27,11 +27,34 @@ namespace WriteLite.Services.Ai;
 /// </remarks>
 public sealed class WritingAssistanceCoordinator
 {
+    /// <summary>
+    /// How long the field must stay unchanged before a continuation is asked for.
+    /// </summary>
+    /// <remarks>
+    /// The monitor publishes a snapshot per keystroke and republishes the same text on focus
+    /// and layout events. Asking the model on each of them meant ~600 requests in nine minutes
+    /// of ordinary typing (measured 2026-12-08), of which 37 ever reached the user. A
+    /// continuation is only useful once the user pauses, so nothing is sent before that.
+    /// </remarks>
+    public static readonly TimeSpan DefaultQuietPeriod = TimeSpan.FromMilliseconds(650);
+
     private readonly WritingAssistanceService _writing;
+    private readonly TimeSpan _quietPeriod;
+    private readonly object _lastGate = new();
     private int _generation;
+    private string? _lastText;
+    private int _lastCaret = -1;
 
     public WritingAssistanceCoordinator(WritingAssistanceService writing)
-        => _writing = writing ?? throw new ArgumentNullException(nameof(writing));
+        : this(writing, DefaultQuietPeriod)
+    {
+    }
+
+    public WritingAssistanceCoordinator(WritingAssistanceService writing, TimeSpan quietPeriod)
+    {
+        _writing = writing ?? throw new ArgumentNullException(nameof(writing));
+        _quietPeriod = quietPeriod < TimeSpan.Zero ? TimeSpan.Zero : quietPeriod;
+    }
 
     public bool IsAvailable => _writing.IsAvailable;
 
@@ -41,6 +64,12 @@ public sealed class WritingAssistanceCoordinator
     /// <summary>Drops anything prepared or in flight.</summary>
     public void Dismiss()
     {
+        lock (_lastGate)
+        {
+            _lastText = null;
+            _lastCaret = -1;
+        }
+
         Interlocked.Increment(ref _generation);
         _writing.Dismiss();
     }
@@ -48,6 +77,11 @@ public sealed class WritingAssistanceCoordinator
     /// <summary>
     /// Prepares a continuation for a field snapshot, superseding any earlier request.
     /// </summary>
+    /// <remarks>
+    /// A republished snapshot of the text already being handled is ignored rather than
+    /// superseding the request for it: the answer would be the same, and superseding it
+    /// only threw away work the model had already started.
+    /// </remarks>
     /// <returns>The suggestion issue, or null.</returns>
     public async Task<TextIssue?> RequestAsync(
         string text,
@@ -56,7 +90,34 @@ public sealed class WritingAssistanceCoordinator
     {
         if (!IsAvailable || string.IsNullOrEmpty(text)) return null;
 
+        lock (_lastGate)
+        {
+            if (caret == _lastCaret && string.Equals(text, _lastText, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            _lastText = text;
+            _lastCaret = caret;
+        }
+
         var generation = Interlocked.Increment(ref _generation);
+
+        if (_quietPeriod > TimeSpan.Zero)
+        {
+            try
+            {
+                await Task.Delay(_quietPeriod, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+
+            // Typed on, or dismissed, during the pause: the newer request owns the field.
+            if (generation != Volatile.Read(ref _generation)) return null;
+        }
+
         var suggestion = await _writing
             .RequestAsync(text, caret, generation, cancellationToken)
             .ConfigureAwait(false);

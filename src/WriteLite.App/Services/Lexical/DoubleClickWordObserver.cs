@@ -31,6 +31,9 @@ public sealed class DoubleClickWordObserver : IDisposable
     private const int WhMouseLl = 14;
     private const int WmLButtonDblClk = 0x0203;
     private const int WmLButtonDown = 0x0201;
+    private const int WmLButtonUp = 0x0202;
+    private const int WmMouseWheel = 0x020A;
+    private const int WmMouseHWheel = 0x020E;
     private static readonly TimeSpan SelectionSettle = TimeSpan.FromMilliseconds(90);
     private static readonly TimeSpan DoubleClickWindow = TimeSpan.FromMilliseconds(450);
 
@@ -83,6 +86,22 @@ public sealed class DoubleClickWordObserver : IDisposable
     /// </remarks>
     public event EventHandler<Point>? PrimaryButtonPressed;
 
+    /// <summary>The primary button went up — a click has reached whatever is under the pointer.</summary>
+    /// <remarks>
+    /// The underline layer lets every click through to the field, so the caret lands inside an
+    /// underlined word like in any other; the card for the word is opened from here instead.
+    /// </remarks>
+    public event EventHandler<Point>? PrimaryButtonReleased;
+
+    /// <summary>The wheel turned: whatever is under the pointer may have scrolled.</summary>
+    public event EventHandler<Point>? WheelScrolled;
+
+    /// <summary>
+    /// Whether double-clicks open the dictionary card. The hook itself also serves the
+    /// underline layer, so it runs whenever checking is on.
+    /// </summary>
+    public bool ResolveDoubleClicks { get; set; } = true;
+
     public void Start()
     {
         if (_hook != IntPtr.Zero) return;
@@ -113,7 +132,17 @@ public sealed class DoubleClickWordObserver : IDisposable
         if (nCode >= 0)
         {
             var msg = wParam.ToInt32();
-            if (msg is WmLButtonDblClk or WmLButtonDown)
+            if (msg == WmLButtonUp)
+            {
+                var info = Marshal.PtrToStructure<MsllHookStruct>(lParam);
+                Post(PrimaryButtonReleased, new Point(info.Pt.X, info.Pt.Y));
+            }
+            else if (msg is WmMouseWheel or WmMouseHWheel)
+            {
+                var info = Marshal.PtrToStructure<MsllHookStruct>(lParam);
+                Post(WheelScrolled, new Point(info.Pt.X, info.Pt.Y));
+            }
+            else if (msg is WmLButtonDblClk or WmLButtonDown)
             {
                 var info = Marshal.PtrToStructure<MsllHookStruct>(lParam);
                 var point = new Point(info.Pt.X, info.Pt.Y);
@@ -123,7 +152,8 @@ public sealed class DoubleClickWordObserver : IDisposable
 
                     var now = DateTimeOffset.UtcNow;
                     // Synthetic double-click detection (some apps swallow WM_LBUTTONDBLCLK).
-                    if (now - _lastDownUtc <= DoubleClickWindow
+                    if (ResolveDoubleClicks
+                        && now - _lastDownUtc <= DoubleClickWindow
                         && Math.Abs(point.X - _lastDownPoint.X) <= 6
                         && Math.Abs(point.Y - _lastDownPoint.Y) <= 6)
                     {
@@ -133,7 +163,7 @@ public sealed class DoubleClickWordObserver : IDisposable
                     _lastDownUtc = now;
                     _lastDownPoint = point;
                 }
-                else
+                else if (ResolveDoubleClicks)
                 {
                     ScheduleResolve(point);
                 }
@@ -160,6 +190,15 @@ public sealed class DoubleClickWordObserver : IDisposable
         _ = _dispatcher.BeginInvoke(
             DispatcherPriority.Input,
             new Action(() => PrimaryButtonPressed?.Invoke(this, screenPoint)));
+    }
+
+    private void Post(EventHandler<Point>? handler, Point screenPoint)
+    {
+        if (handler is null) return;
+
+        _ = _dispatcher.BeginInvoke(
+            DispatcherPriority.Input,
+            new Action(() => handler.Invoke(this, screenPoint)));
     }
 
     private void ScheduleResolve(Point screenPoint)

@@ -136,16 +136,18 @@ public sealed class EditorFieldParityTests
             new WriteLiteIgnoreService());
         core.ApplySettings(Settings);
 
-        const string text = "Мы используем Крякозябликс для сборки.";
+        // Lowercase on purpose: a capitalised unknown word inside a sentence is read as a name
+        // and not flagged (2026-12-08), which would leave nothing to un-flag.
+        const string text = "Мы используем прогрпамму для сборки.";
 
         var before = await core.AnalyzeAsync(text);
-        var flagged = before.Any(i => i.Original.Contains("Крякозябликс", StringComparison.Ordinal));
+        var flagged = before.Any(i => i.Original.Contains("прогрпамму", StringComparison.Ordinal));
 
-        dictionary.Add("Крякозябликс");
+        dictionary.Add("прогрпамму");
 
         var after = await core.AnalyzeAsync(text);
         Assert.IsFalse(
-            after.Any(i => i.Original.Contains("Крякозябликс", StringComparison.Ordinal)),
+            after.Any(i => i.Original.Contains("прогрпамму", StringComparison.Ordinal)),
             "a dictionary word was still flagged");
 
         // Only meaningful if it was flagged to begin with; otherwise the test proves nothing.

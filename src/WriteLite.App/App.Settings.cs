@@ -75,6 +75,11 @@ public partial class App : System.Windows.Application
         _mainWindow?.SetMinimizeToTray(settings.MinimizeToTrayOnClose);
         _bubble?.ApplyDisplaySettings(settings.ShowIndicator, settings.ShowGreenIndicatorWhenClean);
         IssueUnderlineTheme.MinimizeDuplication = settings.MinimizeUnderlineDuplication;
+        if (_inlineOverlay is not null) _inlineOverlay.Enabled = settings.ShowInlineUnderlines;
+        _mainWindow?.SetUnderlinesVisible(settings.ShowInlineUnderlines);
+        WriteLite.Views.CorrectionPopupWindow.TeachingMode = settings.TeachingMode;
+        if (!settings.ShowCorrectionCards) _corrections?.DismissCorrectionCard();
+        _bubble?.ApplyHintSettings(settings.ShowCorrectionCards, settings.ShowInlineUnderlines);
         _monitor?.SetShowUiOnlyWhileEditing(settings.ShowUiOnlyWhileEditing);
         _monitor?.SetIdleGrace(UiInteractionStateMachine.FromSecondsClamped(settings.EditingIdleGraceSeconds));
         var delayMs = ResolveAnalysisDelayMs(settings, _aiProvider);
@@ -93,13 +98,10 @@ public partial class App : System.Windows.Application
             {
                 // Start is idempotent when already running.
                 _monitor.Start();
-                if (settings.LexicalCardEnabled)
+                _doubleClickObserver?.Start();
+                if (_doubleClickObserver is not null) _doubleClickObserver.ResolveDoubleClicks = settings.LexicalCardEnabled;
+                if (!settings.LexicalCardEnabled)
                 {
-                    _doubleClickObserver?.Start();
-                }
-                else
-                {
-                    _doubleClickObserver?.Stop();
                     _lexicalPopup?.Hide();
                 }
             }

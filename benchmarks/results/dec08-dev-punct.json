@@ -1,0 +1,432 @@
+{
+  "Corpus": "E:\\Programming\\DProjects\\WriteLite-Starter\\WriteLite-Starter\\ai\\data\\benchmark\\ru_punct_dev_v1.jsonl",
+  "CorpusSha256": "d1d90101c72698a3a3e95bb4d63db585af4b45ef239688c84c8c578fbbd14c72",
+  "CorpusSha256Lf": "d1d90101c72698a3a3e95bb4d63db585af4b45ef239688c84c8c578fbbd14c72",
+  "ItemCount": 63,
+  "RunUtc": "2026-12-08T10:37:50.2209746Z",
+  "Label": "dec08-dev-punct",
+  "Layers": [
+    "rules",
+    "spell",
+    "lexveto",
+    "lexsignals",
+    "punct"
+  ],
+  "Configuration": "rules=on spell=WriteLite Russian form index + LibreOffice ru_RU Hunspell + seed lt=off rerank=off lexveto=on lexsignals=on punct=PUNC-B@1.00 route=off confidence=off strict=off ai=off",
+  "TimedOutItems": 0,
+  "Overall": {
+    "Items": 63,
+    "Tokens": 325,
+    "GoldErrors": 25,
+    "Predicted": 24,
+    "TruePositives": 23,
+    "FalsePositives": 1,
+    "FalseNegatives": 2,
+    "Precision": 0.9583,
+    "Recall": 0.92,
+    "F1": 0.9388,
+    "CorrectionAccuracy": 0,
+    "StrictExactCorrectionAccuracy": 0,
+    "FinalTextCorrectionAccuracy": 0.88,
+    "NoChangeAccuracy": 1,
+    "SemanticCorruptions": 0
+  },
+  "PerCategory": {
+    "clean": {
+      "Items": 40,
+      "Tokens": 189,
+      "GoldErrors": 0,
+      "Predicted": 0,
+      "TruePositives": 0,
+      "FalsePositives": 0,
+      "FalseNegatives": 0,
+      "Precision": 0,
+      "Recall": 0,
+      "F1": 0,
+      "CorrectionAccuracy": 0,
+      "StrictExactCorrectionAccuracy": 0,
+      "FinalTextCorrectionAccuracy": 0,
+      "NoChangeAccuracy": 1,
+      "SemanticCorruptions": 0
+    },
+    "punctuation": {
+      "Items": 23,
+      "Tokens": 136,
+      "GoldErrors": 25,
+      "Predicted": 24,
+      "TruePositives": 23,
+      "FalsePositives": 1,
+      "FalseNegatives": 2,
+      "Precision": 0.9583,
+      "Recall": 0.92,
+      "F1": 0.9388,
+      "CorrectionAccuracy": 0,
+      "StrictExactCorrectionAccuracy": 0,
+      "FinalTextCorrectionAccuracy": 0.88,
+      "NoChangeAccuracy": 0,
+      "SemanticCorruptions": 0
+    }
+  },
+  "FalsePositives": {
+    "Sentences": 40,
+    "Tokens": 189,
+    "FalsePositiveIssues": 0,
+    "SentencesWithAnyIssue": 0,
+    "PerHundredTokens": 0,
+    "PerSentenceRate": 0
+  },
+  "NoChangeAccuracy": {
+    "Scope": "clean+slang+profanity",
+    "Total": 40,
+    "Correct": 40,
+    "Accuracy": 1
+  },
+  "SemanticCorruption": {
+    "Scope": "items whose text changed after applying auto-appliable corrections",
+    "Total": 21,
+    "Corrupted": 0,
+    "Rate": 0,
+    "ByReason": {},
+    "Examples": []
+  },
+  "Timings": {
+    "TotalMs": 861.674,
+    "MsPerSentenceMean": 13.6774,
+    "MsPerSentenceP50": 12.4285,
+    "MsPerSentenceP95": 24.6953,
+    "MsPerSentenceP99": 56.2447,
+    "MsPerSentenceMax": 56.2447,
+    "PeakWorkingSetMb": 228.98,
+    "WorkingSetMb": 228.98,
+    "ManagedHeapMb": 71.87
+  },
+  "FalsePositives_Detail": [
+    {
+      "ItemId": "punctdev-021",
+      "Category": "punctuation",
+      "Source": "rules",
+      "RuleId": "ru.punctuation.clause-boundary",
+      "IssueCategory": "Punctuation",
+      "Original": "пожалуйста",
+      "Replacement": "пожалуйста,",
+      "Confidence": 0.9,
+      "Sentence": "Дай пожалуйста ручку."
+    }
+  ],
+  "BySource": {
+    "rules": {
+      "Predicted": 24,
+      "TruePositives": 23,
+      "FalsePositives": 1,
+      "Precision": 0.9583
+    }
+  },
+  "EditQuality": {
+    "Edits": 24,
+    "SubWordFragments": 0,
+    "ZeroLengthNonPunctuationInsertions": 0,
+    "PhraseLevelEdits": 24,
+    "OverWideEdits": 0,
+    "MeaningfulEdits": 24,
+    "SubWordFragmentRate": 0,
+    "PhraseLevelEditRate": 1,
+    "MeaningfulEditRate": 1,
+    "OverWideEditRate": 0
+  },
+  "EditQualityBySource": {
+    "rules": {
+      "Edits": 24,
+      "SubWordFragments": 0,
+      "ZeroLengthNonPunctuationInsertions": 0,
+      "PhraseLevelEdits": 24,
+      "OverWideEdits": 0,
+      "MeaningfulEdits": 24,
+      "SubWordFragmentRate": 0,
+      "PhraseLevelEditRate": 1,
+      "MeaningfulEditRate": 1,
+      "OverWideEditRate": 0
+    }
+  },
+  "CorrectionOutcomes": {
+    "correct-text-wider-span": 22,
+    "span-mismatch": 1
+  },
+  "CorrectionTrace": [
+    {
+      "ItemId": "punctdev-001",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "дома",
+      "Predicted": "дома,",
+      "Expected": "дома, начался",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-002",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "устал",
+      "Predicted": "устал,",
+      "Expected": "устал, отдохни",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-004",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "ужин",
+      "Predicted": "ужин,",
+      "Expected": "ужин, дети",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-005",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "фильм",
+      "Predicted": "фильм,",
+      "Expected": "фильм, я",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-006",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "дождь",
+      "Predicted": "дождь,",
+      "Expected": "дождь, мы",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-007",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "опоздал",
+      "Predicted": "опоздал,",
+      "Expected": "опоздал, мы",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-008",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "работу",
+      "Predicted": "работу,",
+      "Expected": "работу, позвони",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-009",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "Дом",
+      "Predicted": "Дом,",
+      "Expected": "Дом, в",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-009",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "живём",
+      "Predicted": "живём,",
+      "Expected": "живём, очень",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-010",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": " который",
+      "Predicted": ", который",
+      "Expected": "ключ, который",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-011",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": " который",
+      "Predicted": ", который",
+      "Expected": "Фильм, который",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-011",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "смотрели",
+      "Predicted": "смотрели,",
+      "Expected": "смотрели, был",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-012",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": " о которой",
+      "Predicted": ", о которой",
+      "Expected": "книга, о",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-013",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": " которая",
+      "Predicted": ", которая",
+      "Expected": "Девушка, которая",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-014",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "кончился",
+      "Predicted": "кончился,",
+      "Expected": "кончился, дети",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-015",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "прошла",
+      "Predicted": "прошла,",
+      "Expected": "прошла, весна",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-016",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "школе",
+      "Predicted": "школе,",
+      "Expected": "школе, сестра",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-017",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "сказала",
+      "Predicted": "сказала,",
+      "Expected": "сказала, она",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-019",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "Маша",
+      "Predicted": "Маша,",
+      "Expected": "Маша, закрой",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-020",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "Сергеевна",
+      "Predicted": "Сергеевна,",
+      "Expected": "Сергеевна, вы",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-021",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "Дай",
+      "Predicted": "Дай,",
+      "Expected": "Дай, пожалуйста, ручку",
+      "CountedCorrect": false,
+      "FinalTextCorrect": false,
+      "Outcome": "span-mismatch"
+    },
+    {
+      "ItemId": "punctdev-022",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "Пожалуйста",
+      "Predicted": "Пожалуйста,",
+      "Expected": "Пожалуйста, закройте",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    },
+    {
+      "ItemId": "punctdev-023",
+      "Category": "punctuation",
+      "Source": "rules",
+      "ExactSpan": false,
+      "Original": "Саша",
+      "Predicted": "Саша,",
+      "Expected": "Саша, помоги",
+      "CountedCorrect": false,
+      "FinalTextCorrect": true,
+      "Outcome": "correct-text-wider-span"
+    }
+  ]
+}

@@ -76,10 +76,23 @@ public sealed class PredictionChipWindow : Window
         };
     }
 
-    /// <summary>Shows the completion just below-right of the caret (physical screen pixels).</summary>
-    public void ShowAt(string completion, Rect physicalCaret)
+    /// <summary>
+    /// Shows the whole word (or phrase) just below-right of the caret (physical screen pixels):
+    /// what is already typed dimmed, what Tab will add in full colour. Showing only the missing
+    /// letters — «…азин» — left the user to work out which word was meant.
+    /// </summary>
+    public void ShowAt(string typed, string completion, Rect physicalCaret)
     {
-        _completion.Text = completion;
+        _completion.Inlines.Clear();
+        if (typed.Length > 0)
+        {
+            _completion.Inlines.Add(new System.Windows.Documents.Run(typed.TrimStart())
+            {
+                Foreground = Resource("WlTextMuted", Color.FromRgb(0x8E, 0x8E, 0x93)),
+            });
+        }
+
+        _completion.Inlines.Add(new System.Windows.Documents.Run(completion) { FontWeight = FontWeights.SemiBold });
         var dpi = VisualTreeHelper.GetDpi(this);
         Left = physicalCaret.Right / dpi.DpiScaleX + 2;
         Top = physicalCaret.Bottom / dpi.DpiScaleY + 4;

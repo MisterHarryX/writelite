@@ -105,7 +105,7 @@ public sealed class MarianTranslator : ITextTranslator, IDisposable
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     if (i > 0) result.Append(' ');
-                    result.Append(model.Translate(parts[i]));
+                    result.Append(TranslateSentence(model, parts[i], cancellationToken));
                 }
             }
 
@@ -113,6 +113,68 @@ public sealed class MarianTranslator : ITextTranslator, IDisposable
         }
 
         return result.ToString();
+    }
+
+    /// <summary>The most source pieces sent to the model in one call.</summary>
+    /// <remarks>
+    /// The model reads at most 512 pieces and the old code cut a longer sentence there, so the
+    /// end of a long sentence simply disappeared from the translation. Decoding also reruns the
+    /// whole decoder at every step, which makes a long input quadratic. A sentence longer than
+    /// this is translated in clause-sized pieces split at «;», «:» or «,» and joined back.
+    /// </remarks>
+    internal const int MaxPiecesPerCall = 90;
+
+    private static readonly Regex ClauseSplit = new(@"(?<=[;:,])\s+", RegexOptions.Compiled);
+
+    private static string TranslateSentence(MarianModel model, string sentence, CancellationToken cancellationToken)
+    {
+        if (model.PieceCount(sentence) <= MaxPiecesPerCall) return model.Translate(sentence);
+
+        var clauses = ClauseSplit.Split(sentence);
+        var chunks = new List<string>();
+        var current = new StringBuilder();
+        foreach (var clause in clauses)
+        {
+            var candidate = current.Length == 0 ? clause : current + " " + clause;
+            if (current.Length > 0 && model.PieceCount(candidate) > MaxPiecesPerCall)
+            {
+                chunks.Add(current.ToString());
+                current.Clear();
+                current.Append(clause);
+            }
+            else
+            {
+                current.Clear();
+                current.Append(candidate);
+            }
+        }
+
+        if (current.Length > 0) chunks.Add(current.ToString());
+
+        var output = new StringBuilder();
+        foreach (var chunk in chunks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (output.Length > 0) output.Append(' ');
+
+            // A clause with no comma to split at is still longer than the model reads: hard-wrap
+            // it by words rather than lose its end.
+            if (model.PieceCount(chunk) > 500)
+            {
+                var words = chunk.Split(' ');
+                for (var w = 0; w < words.Length; w += 60)
+                {
+                    if (w > 0) output.Append(' ');
+                    output.Append(model.Translate(string.Join(' ', words.Skip(w).Take(60))));
+                }
+            }
+            else
+            {
+                output.Append(model.Translate(chunk));
+            }
+        }
+
+        return output.ToString();
     }
 
     public void Dispose()
@@ -187,6 +249,9 @@ internal sealed class MarianModel : IDisposable
             return null;
         }
     }
+
+    /// <summary>How many source pieces the model would read for <paramref name="text"/>.</summary>
+    public int PieceCount(string text) => _source.Encode(text).Count;
 
     public string Translate(string sentence)
     {

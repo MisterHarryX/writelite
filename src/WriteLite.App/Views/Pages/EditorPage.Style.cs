@@ -63,11 +63,13 @@ public sealed partial class EditorPage
 
         var caret = Editor.CaretPosition;
 
-        // Inside a word the user is editing an existing word, not typing a new one.
-        var after = caret.GetTextInRun(LogicalDirection.Forward);
-        if (after.Length > 0 && char.IsLetterOrDigit(after[0])) return;
-
         if (caret.Paragraph is not { } paragraph) return;
+
+        // Inside a word, or inside a sentence that already goes on, the user is editing
+        // what is written, not typing something new: a completion there would duplicate it.
+        var after = new TextRange(caret, paragraph.ContentEnd).Text;
+        if (!WriteLite.Services.Personal.PredictionPlacement.IsEmptyTail(after)) return;
+
         var before = new TextRange(paragraph.ContentStart, caret).Text;
 
         WordPrediction? prediction;
@@ -155,5 +157,10 @@ public sealed partial class EditorPage
     }
 
     /// <summary>Teaches the library from a correction applied in the editor.</summary>
-    private void LearnFromAppliedCorrection(TextIssue issue) => _personalStyle?.RecordAcceptedCorrection(issue);
+    private void LearnFromAppliedCorrection(TextIssue issue)
+    {
+        _personalStyle?.RecordAcceptedCorrection(issue);
+        WriteLite.Services.Personal.IssueFeedbackService.Current?.Record(issue, WriteLite.Services.Personal.IssueFeedback.Applied);
+        WriteLite.Services.Personal.PersonalMistakeLog.Current?.Record(issue);
+    }
 }

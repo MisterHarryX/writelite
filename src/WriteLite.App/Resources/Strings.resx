@@ -550,6 +550,17 @@
   <data name="Bubble_CountAutomation" xml:space="preserve"><value>Замечания WriteLite</value></data>
   <data name="Bubble_FoundCount" xml:space="preserve"><value>Найдено замечаний: {0}</value></data>
   <data name="Bubble_HideIndicator" xml:space="preserve"><value>Скрыть индикатор</value></data>
+  <data name="SETTINGS_TEACHING_MODE" xml:space="preserve"><value>Режим обучения</value></data>
+  <data name="SETTINGS_TEACHING_MODE_DESC" xml:space="preserve"><value>Объяснять каждую ошибку по правилам русского языка: правило и пример прямо на карточке, разбор вашего случая — в справочнике.</value></data>
+  <data name="Dict_History" xml:space="preserve"><value>История</value></data>
+  <data name="Dict_HistoryTooltip" xml:space="preserve"><value>Что вы искали в словаре и когда</value></data>
+  <data name="Dict_HistoryTitle" xml:space="preserve"><value>ИСТОРИЯ СЛОВАРЯ</value></data>
+  <data name="Dict_HistoryClear" xml:space="preserve"><value>Очистить историю</value></data>
+  <data name="Dict_HistoryEmpty" xml:space="preserve"><value>Здесь появятся слова, которые вы искали, с датой и временем поиска.</value></data>
+  <data name="Bubble_HideHints" xml:space="preserve"><value>Скрыть подсказки к исправлению</value></data>
+  <data name="Bubble_HideUnderlines" xml:space="preserve"><value>Скрыть подчёркивание ошибок</value></data>
+  <data name="Bubble_ShowHints" xml:space="preserve"><value>Показать подсказки к исправлению</value></data>
+  <data name="Bubble_ShowUnderlines" xml:space="preserve"><value>Показать подчёркивание ошибок</value></data>
   <data name="Bubble_NoErrors" xml:space="preserve"><value>Ошибок не найдено</value></data>
   <data name="Bubble_OpenMain" xml:space="preserve"><value>Открыть WriteLite</value></data>
   <data name="Bubble_OpenPanel" xml:space="preserve"><value>Открыть панель замечаний</value></data>

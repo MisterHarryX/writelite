@@ -59,6 +59,9 @@ public partial class App : System.Windows.Application
 
     private void OnInlineIssueClicked(object? sender, InlineIssueClickedEventArgs args)
     {
+        // «Скрыть подсказки к исправлению»: clicks on words only move the caret.
+        if (!_settings.ShowCorrectionCards) return;
+
         var snapshot = _corrections?.LatestSnapshot;
         if (snapshot is null || !snapshot.Target.IsEditable || !snapshot.ShowMainUi || !snapshot.Issues.Contains(args.Issue)
             || !TextCorrectionService.IsRangeValid(snapshot.Text, args.Issue.Start, args.Issue.Length)
@@ -84,6 +87,14 @@ public partial class App : System.Windows.Application
     /// </remarks>
     private void OnPrimaryButtonPressed(object? sender, System.Windows.Point physicalScreenPoint)
     {
+        _lastPressPoint = physicalScreenPoint;
+        // Decided at press time: a menu item closes its menu on release, so by the time the
+        // release is handled the menu that was clicked may no longer be on screen.
+        _pressWasOnOwnSurface = IsOwnWindowAt(physicalScreenPoint, out _);
+
+        // A click moves the caret: a completion chip offered for the old caret is stale.
+        if (_pendingPrediction is not null) HidePrediction();
+
         if (_lexicalPopup is not { IsVisible: true } popup) return;
         if (popup.ContainsPhysicalPoint(physicalScreenPoint)) return;
 
@@ -92,6 +103,106 @@ public partial class App : System.Windows.Application
         CompatibilityLogger.Technical("lexical-popup-dismissed", "reason=click-outside");
     }
 
+
+    private System.Windows.Point _lastPressPoint;
+    private bool _pressWasOnOwnSurface;
+
+    /// <summary>
+    /// A click has gone through to the field. On an underlined word it opens that word's card —
+    /// the caret is already inside the word, where the field put it. Anywhere else in the field
+    /// it closes an open card: the user has moved on.
+    /// </summary>
+    private void OnPrimaryButtonReleased(object? sender, System.Windows.Point physicalScreenPoint)
+    {
+        if (_inlineOverlay is null || _corrections is null) return;
+        if (_corrections.IsPointOnCard(physicalScreenPoint)) return;
+
+        // A click on one of WriteLite's own windows lying over the field (the panel, the
+        // indicator) is not a click on the text under it.
+        if (_pressWasOnOwnSurface || IsOwnWindowAt(physicalScreenPoint, out _))
+        {
+            CompatibilityLogger.Technical("inline-click-skipped", "reason=own-surface");
+            return;
+        }
+
+        // A drag selects text; it is not a click on a word.
+        if (Math.Abs(physicalScreenPoint.X - _lastPressPoint.X) > 6 || Math.Abs(physicalScreenPoint.Y - _lastPressPoint.Y) > 6)
+        {
+            return;
+        }
+
+        if (!_settings.ShowCorrectionCards)
+        {
+            // «Скрыть подсказки к исправлению»: the click only moves the caret.
+        }
+        else if (_inlineOverlay.TryClickAt(physicalScreenPoint))
+        {
+            return;
+        }
+
+        if (_corrections.IsCardOpen && _inlineOverlay.IsOverField(physicalScreenPoint))
+        {
+            _corrections.DismissCorrectionCard();
+            CompatibilityLogger.Technical("correction-popup-dismissed", "reason=click-in-field");
+        }
+    }
+
+    /// <summary>
+    /// True when one of WriteLite's own visible surfaces — a window, a menu, a popup — other than
+    /// the underline layer is at the point.
+    /// </summary>
+    /// <remarks>
+    /// <para>By screen rectangle, not WindowFromPoint: the underline layer covers the field and
+    /// is itself a WriteLite window, so a hit test would always answer "ours".</para>
+    ///
+    /// <para>Every presentation source, not just <c>Application.Windows</c>: the pen's menu is a
+    /// popup and is not in that list. A click on «Показать подчёркивание ошибок» went through
+    /// this check, landed on the underline the same click had just brought back, and opened a
+    /// card the user had not asked for.</para>
+    /// </remarks>
+    private bool IsOwnWindowAt(System.Windows.Point physicalScreenPoint, out string? which)
+    {
+        which = null;
+        var x = (int)physicalScreenPoint.X;
+        var y = (int)physicalScreenPoint.Y;
+        foreach (var source in System.Windows.PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>().ToArray())
+        {
+            if (source.IsDisposed || source.RootVisual is WriteLite.Views.InlineErrorOverlayWindow) continue;
+            var hwnd = source.Handle;
+            if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd) || !GetWindowRect(hwnd, out var rect)) continue;
+            if (x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom)
+            {
+                which = source.RootVisual?.GetType().Name ?? "popup";
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    private void OnWheelScrolled(object? sender, System.Windows.Point physicalScreenPoint)
+    {
+        if (_inlineOverlay?.IsOverField(physicalScreenPoint) != true) return;
+        _inlineOverlay.NotifyScrolled();
+        if (_pendingPrediction is not null) HidePrediction();
+    }
 
     private void OnWordDoubleClicked(object? sender, WordDoubleClickedEventArgs args)
     {

@@ -87,7 +87,9 @@ public sealed class RuleReference
                 g.Key,
                 g.OrderBy(e => e.Title, StringComparer.CurrentCulture).ToArray()))
             .ToArray();
-        return new RuleReference(sections);
+
+        // «Разбор ошибок» first: the school rules a typo is explained by, which the cards link to.
+        return new RuleReference([ErrorLessons.ReferenceSection, .. sections]);
     }
 
     private static RuleReferenceEntry ToEntry(RuleDefinition rule)

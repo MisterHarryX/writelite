@@ -47,6 +47,24 @@ public sealed class WriteLiteAppSettings
     public bool MinimizeUnderlineDuplication { get; set; }
 
     /// <summary>
+    /// Draw underlines under findings in other applications. The pen menu's
+    /// «Скрыть подчёркивания» turns this off; the count on the indicator stays.
+    /// </summary>
+    public bool ShowInlineUnderlines { get; set; } = true;
+
+    /// <summary>
+    /// Open a correction card when an underlined word is clicked. The pen menu's
+    /// «Скрыть подсказки» turns this off: clicks only move the caret.
+    /// </summary>
+    public bool ShowCorrectionCards { get; set; } = true;
+
+    /// <summary>
+    /// «Режим обучения»: correction cards show the rule of Russian behind each error, with an
+    /// example; off, they keep only the short reason and the link into the reference.
+    /// </summary>
+    public bool TeachingMode { get; set; } = true;
+
+    /// <summary>
     /// When true (default), indicator/underlines appear only after confirmed text editing,
     /// not on mere focus/reading.
     /// </summary>

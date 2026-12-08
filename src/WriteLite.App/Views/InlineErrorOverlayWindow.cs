@@ -13,9 +13,15 @@ using Size = System.Windows.Size;
 namespace WriteLite.Views;
 
 /// <summary>
-/// A single non-activating transparent drawing surface. WM_NCHITTEST keeps every
-/// pixel click-through except the small underline hit areas.
+/// A single non-activating, fully click-through drawing surface for the underlines.
 /// </summary>
+/// <remarks>
+/// Until December 2026 the word rectangles under each underline caught the mouse, so a click
+/// on an underlined word opened its card but never reached the field: the caret could not be
+/// put inside a word WriteLite had flagged, which is exactly where the user needs it when the
+/// suggested fix is wrong. Every click now goes to the field; the app learns of clicks on
+/// underlined words from its low-level mouse hook and asks <see cref="TryHitTestPhysical"/>.
+/// </remarks>
 public sealed class InlineErrorOverlayWindow : Window
 {
     private const int WmNcHitTest = 0x0084;
@@ -103,7 +109,7 @@ public sealed class InlineErrorOverlayWindow : Window
         // the HWND itself must be eligible for WM_NCHITTEST, while NOACTIVATE
         // preserves the caret and focus in the host editor.
         var before = User32.GetWindowLongPtr(_source.Handle, User32.GwlExStyle);
-        var after = (before & ~User32.WsExTransparent) | User32.WsExNoActivate;
+        var after = before | User32.WsExTransparent | User32.WsExNoActivate;
         if (after != before)
         {
             User32.SetWindowLongPtr(_source.Handle, User32.GwlExStyle, after);
@@ -163,6 +169,19 @@ public sealed class InlineErrorOverlayWindow : Window
         }
         _mouseDownIssue = null;
         return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// The underlined issue at a physical screen point, with its anchor, when the layer is up.
+    /// </summary>
+    public bool TryHitTestPhysical(Point physicalScreenPoint, out TextIssue? issue, out Rect anchor)
+    {
+        issue = null;
+        anchor = Rect.Empty;
+        if (!IsVisible || _source is null) return false;
+
+        issue = _surface.HitTestScreen(physicalScreenPoint);
+        return issue is not null && _surface.TryGetScreenAnchor(issue, out anchor);
     }
 
     public static int ResolveNcHitTest(bool isOverIssue) => isOverIssue ? HtClient : HtTransparent;

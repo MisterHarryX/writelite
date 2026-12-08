@@ -14,7 +14,19 @@ public sealed class WriteLiteIgnoreService
     private readonly HashSet<string> _words = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _rules = new(StringComparer.Ordinal);
     private readonly HashSet<string> _sessionIssues = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _sessionContent = new(StringComparer.Ordinal);
+
+    /// <summary>Version 2: card ignores no longer record a rule.</summary>
+    private const int CurrentStoreVersion = 2;
     private string _textFingerprint = string.Empty;
+
+    /// <summary>Where decisions are saved; null keeps them in memory only.</summary>
+    /// <remarks>
+    /// An instance made with <c>new</c> used to save to the user's real store, so every test run
+    /// wrote «WL-A» and «WL-SPELL-TEST» into the ignore list of the developer's own WriteLite.
+    /// Only <see cref="LoadDefault"/> is bound to the file now.
+    /// </remarks>
+    private string? _storePath;
 
     public WriteLiteIgnoreService()
     {
@@ -22,7 +34,7 @@ public sealed class WriteLiteIgnoreService
 
     public static WriteLiteIgnoreService LoadDefault()
     {
-        var service = new WriteLiteIgnoreService();
+        var service = new WriteLiteIgnoreService { _storePath = GetStorePath() };
         try
         {
             var path = GetStorePath();
@@ -45,12 +57,26 @@ public sealed class WriteLiteIgnoreService
                 }
             }
 
+            var dropped = false;
             foreach (var r in dto.Rules ?? [])
             {
-                if (!string.IsNullOrWhiteSpace(r))
+                if (string.IsNullOrWhiteSpace(r)) continue;
+
+                // Store version 1 recorded a rule for every «Игнорировать» on a card, so one
+                // ignored typo switched spelling off in the orchestrated lane for good. Those
+                // were never the user's decision to stop spell-checking; drop them once.
+                if ((dto.Version ?? 1) < CurrentStoreVersion && IsSpellingRule(r))
                 {
-                    service._rules.Add(r.Trim());
+                    dropped = true;
+                    continue;
                 }
+
+                service._rules.Add(r.Trim());
+            }
+
+            if (dropped || (dto.Version ?? 1) < CurrentStoreVersion)
+            {
+                lock (service._gate) service.PersistUnlocked();
             }
         }
         catch
@@ -120,6 +146,33 @@ public sealed class WriteLiteIgnoreService
         CompatibilityLogger.Technical("language-engine-ignore", "kind=issue");
     }
 
+    /// <summary>
+    /// «Игнорировать» on a card: this finding stays hidden for the rest of the session,
+    /// wherever the text moves it, without muting its whole rule.
+    /// </summary>
+    /// <remarks>
+    /// A finding with words in it is remembered by what it says (rule, original, fix), so
+    /// typing elsewhere in a messenger field — which changes every offset — does not bring it
+    /// back. An insertion has no words of its own, so it keeps the positional key and lasts
+    /// until the text changes, as before.
+    /// </remarks>
+    public void IgnoreForSession(TextIssue issue)
+    {
+        lock (_gate)
+        {
+            if (string.IsNullOrWhiteSpace(issue.Original))
+            {
+                _sessionIssues.Add(IssueKey(issue));
+            }
+            else
+            {
+                _sessionContent.Add(ContentKey(issue));
+            }
+        }
+
+        CompatibilityLogger.Technical("language-engine-ignore", "kind=session");
+    }
+
     public bool IsIgnored(TextIssue issue)
     {
         lock (_gate)
@@ -130,6 +183,12 @@ public sealed class WriteLiteIgnoreService
             }
 
             if (_sessionIssues.Contains(IssueKey(issue)))
+            {
+                return true;
+            }
+
+            if (_sessionContent.Count > 0 && !string.IsNullOrWhiteSpace(issue.Original)
+                && _sessionContent.Contains(ContentKey(issue)))
             {
                 return true;
             }
@@ -213,12 +272,13 @@ public sealed class WriteLiteIgnoreService
 
     private void PersistUnlocked()
     {
+        if (_storePath is not { } path) return;
         try
         {
-            var path = GetStorePath();
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var dto = new StoreDto
             {
+                Version = CurrentStoreVersion,
                 Words = _words.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
                 Rules = _rules.Order(StringComparer.Ordinal).ToArray()
             };
@@ -240,6 +300,15 @@ public sealed class WriteLiteIgnoreService
         }
     }
 
+    private static string ContentKey(TextIssue issue)
+        => $"{issue.RuleId}{issue.Original.Trim()}{issue.Replacement}";
+
+    /// <summary>Spelling rules: muting one of these turns spell-checking off.</summary>
+    internal static bool IsSpellingRule(string ruleId)
+        => ruleId.StartsWith("ru.spelling.", StringComparison.Ordinal)
+           || ruleId.StartsWith("en.spelling.", StringComparison.Ordinal)
+           || ruleId.Equals("spelling", StringComparison.OrdinalIgnoreCase);
+
     private static string IssueKey(TextIssue issue)
         => $"{issue.Start}|{issue.Length}|{issue.RuleId}|{issue.Original.Length}";
 
@@ -258,6 +327,7 @@ public sealed class WriteLiteIgnoreService
 
     private sealed class StoreDto
     {
+        public int? Version { get; set; }
         public string[]? Words { get; set; }
         public string[]? Rules { get; set; }
     }

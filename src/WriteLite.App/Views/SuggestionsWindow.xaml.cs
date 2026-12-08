@@ -495,8 +495,8 @@ public partial class SuggestionsWindow : Window
 
             // Shared with the in-app editor panel so the same issue reads identically
             // in both places.
-            OriginalDisplay = CorrectionCardText.OriginalDisplay(normalized);
-            CorrectedDisplay = CorrectionCardText.ReplacementDisplay(normalized);
+            (OriginalDisplay, CorrectedDisplay) = CorrectionCardText.DisplayPair(normalized, currentText);
+            Explanation = CorrectionCardText.ExplanationFor(normalized, currentText);
             BriefLabel = string.IsNullOrWhiteSpace(normalized.Title)
                 ? CorrectionCardText.CategoryLabel(normalized.Category)
                 : normalized.Title;
@@ -521,6 +521,16 @@ public partial class SuggestionsWindow : Window
         public Visibility ApplyVisibility =>
             HasChange ? Visibility.Visible : Visibility.Collapsed;
         public string OriginalDisplay { get; }
+
+        /// <summary>Why — by the rule of Russian when the finding has one.</summary>
+        public string Explanation { get; }
+
+        /// <summary>
+        /// Struck through only when something replaces it. An advisory with no fix — «Перед
+        /// «когда» может требоваться запятая» — struck the word out as if it were to be deleted.
+        /// </summary>
+        public TextDecorationCollection? OriginalDecorations =>
+            HasChange && !CorrectionCardText.IsInsertion(Issue) ? TextDecorations.Strikethrough : null;
         public string CorrectedDisplay { get; }
         public string BriefLabel { get; }
         public Brush CategoryBrush { get; }
