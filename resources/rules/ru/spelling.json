@@ -1631,6 +1631,230 @@
           "shouldMatch": false
         }
       ]
+    },
+    {
+      "ruleId": "ru.spelling.ni-razu",
+      "language": "ru",
+      "category": "NeWithPartsOfSpeech",
+      "issueCategory": "Orthography",
+      "title": "«Ни разу» пишется с «ни»",
+      "shortMessage": "В устойчивом выражении «ни разу» пишется «ни».",
+      "detailedExplanation": "«Ни разу» значит «никогда, ни одного раза» и всегда пишется с частицей «ни». Сочетания «не разу» в русском языке нет; не путайте с «не раз» — «много раз».",
+      "badExamples": [
+        "Я не разу не был в Сочи."
+      ],
+      "goodExamples": [
+        "Я ни разу не был в Сочи."
+      ],
+      "severity": "Error",
+      "suggestions": [
+        "Замените «не» на «ни»."
+      ],
+      "safeToApply": true,
+      "source": "Правила русской орфографии и пунктуации (под ред. В. В. Лопатина), § 154: частица «ни».",
+      "implementation": {
+        "engine": "builtin"
+      },
+      "tests": [
+        {
+          "name": "ne-razu",
+          "input": "Я не разу не был в Сочи.",
+          "shouldMatch": true
+        },
+        {
+          "name": "ne-raz",
+          "input": "Я не раз бывал в Сочи.",
+          "shouldMatch": false
+        }
+      ]
+    },
+    {
+      "ruleId": "ru.spelling.ne-ni-concessive",
+      "language": "ru",
+      "category": "NeWithPartsOfSpeech",
+      "issueCategory": "Orthography",
+      "title": "В уступительном придаточном пишется «ни»",
+      "shortMessage": "После «кто / что / где / куда / сколько / как + бы» пишется «ни».",
+      "detailedExplanation": "В придаточной части со значением уступки («как бы ни», «сколько бы ни», «куда бы ни», «что бы ни») частица «ни» не отрицает, а усиливает: «что бы ты ни сказал» = «что угодно ты скажешь». В риторическом вопросе без придаточного пишется «не»: «Кто бы не хотел отдохнуть?»",
+      "badExamples": [
+        "Что бы ты не говорил, я останусь."
+      ],
+      "goodExamples": [
+        "Что бы ты ни говорил, я останусь."
+      ],
+      "severity": "Error",
+      "suggestions": [
+        "Замените «не» на «ни»."
+      ],
+      "safeToApply": true,
+      "source": "Правила русской орфографии и пунктуации (под ред. В. В. Лопатина), § 154: «ни» в придаточных с уступительным значением.",
+      "implementation": {
+        "engine": "builtin"
+      },
+      "tests": [
+        {
+          "name": "concessive",
+          "input": "Что бы ты не говорил, я останусь.",
+          "shouldMatch": true
+        },
+        {
+          "name": "rhetorical",
+          "input": "Кто бы не хотел отдохнуть?",
+          "shouldMatch": false
+        }
+      ]
+    },
+    {
+      "ruleId": "ru.spelling.ni-ne-verb",
+      "language": "ru",
+      "category": "NeWithPartsOfSpeech",
+      "issueCategory": "Orthography",
+      "title": "Глагол отрицается частицей «не»",
+      "shortMessage": "Перед глаголом в значении отрицания пишется «не».",
+      "detailedExplanation": "Отрицание при глаголе выражает частица «не»: «никто не пришёл», «она не знала». «Ни» перед глаголом пишется только при повторе («ни ест, ни пьёт») и в уступке после вопросительного слова («сколько ни проси»).",
+      "badExamples": [
+        "Никто ни пришёл на собрание."
+      ],
+      "goodExamples": [
+        "Никто не пришёл на собрание."
+      ],
+      "severity": "Error",
+      "suggestions": [
+        "Замените «ни» на «не»."
+      ],
+      "safeToApply": true,
+      "source": "Правила русской орфографии и пунктуации (под ред. В. В. Лопатина), §§ 150, 154: частицы «не» и «ни».",
+      "implementation": {
+        "engine": "builtin"
+      },
+      "tests": [
+        {
+          "name": "nikto-ni",
+          "input": "Никто ни пришёл на собрание.",
+          "shouldMatch": true
+        },
+        {
+          "name": "series",
+          "input": "Он ни ест, ни пьёт.",
+          "shouldMatch": false
+        },
+        {
+          "name": "concession",
+          "input": "Сколько ни проси, он не уступит.",
+          "shouldMatch": false
+        }
+      ]
+    },
+    {
+      "ruleId": "ru.spelling.preposition-adverb",
+      "language": "ru",
+      "category": "NeWithPartsOfSpeech",
+      "issueCategory": "Orthography",
+      "title": "Наречие пишется слитно",
+      "shortMessage": "Наречие, образованное из предлога и прилагательного или числительного, пишется слитно.",
+      "detailedExplanation": "Наречия «впервые», «вдвое», «втрое», «насухо», «вкрутую» пишутся слитно. Раздельно пишется предлог с прилагательным, если за ним идёт существительное: «в первые дни», «в двое суток».",
+      "badExamples": [
+        "Я в первые увидел море."
+      ],
+      "goodExamples": [
+        "Я впервые увидел море."
+      ],
+      "severity": "Error",
+      "suggestions": [
+        "Напишите слитно."
+      ],
+      "safeToApply": true,
+      "source": "Правила русской орфографии и пунктуации (под ред. В. В. Лопатина), § 140: наречия с приставками.",
+      "implementation": {
+        "engine": "builtin"
+      },
+      "tests": [
+        {
+          "name": "vpervye",
+          "input": "Я в первые увидел море.",
+          "shouldMatch": true
+        },
+        {
+          "name": "phrase",
+          "input": "В первые дни отпуска шёл дождь.",
+          "shouldMatch": false
+        }
+      ]
+    },
+    {
+      "ruleId": "ru.spelling.ne-ni-series",
+      "language": "ru",
+      "category": "NeWithPartsOfSpeech",
+      "issueCategory": "Orthography",
+      "title": "Повторяющееся «ни … ни»",
+      "shortMessage": "В отрицательном предложении перед однородными членами повторяется «ни».",
+      "detailedExplanation": "Повторяющаяся частица «ни» усиливает отрицание при однородных членах: «нет ни сил, ни желания». Если части противопоставлены союзом «а» или «но», пишется «не»: «не сегодня, а завтра».",
+      "badExamples": [
+        "В комнате не было не стола, не стула."
+      ],
+      "goodExamples": [
+        "В комнате не было ни стола, ни стула."
+      ],
+      "severity": "Error",
+      "suggestions": [
+        "Замените «не» на «ни»."
+      ],
+      "safeToApply": true,
+      "source": "Правила русской орфографии и пунктуации (под ред. В. В. Лопатина), § 154: частица «ни».",
+      "implementation": {
+        "engine": "builtin"
+      },
+      "tests": [
+        {
+          "name": "series",
+          "input": "В комнате не было не стола, не стула.",
+          "shouldMatch": true
+        },
+        {
+          "name": "contrast",
+          "input": "Это не стол, не стул, а шкаф.",
+          "shouldMatch": false
+        }
+      ]
+    },
+    {
+      "ruleId": "ru.context.paronym",
+      "language": "ru",
+      "category": "EndingError",
+      "issueCategory": "Grammar",
+      "title": "Паронимы: похожие слова с разным значением",
+      "shortMessage": "Слово написано без ошибок, но по смыслу здесь подходит похожее.",
+      "detailedExplanation": "Паронимы — однокоренные или созвучные слова, которые легко перепутать: «компания» (фирма, группа людей) и «кампания» (рекламная, предвыборная); «эффектный» (производящий впечатление) и «эффективный» (дающий результат); «роспись» (стен) и «подпись» (под документом). WriteLite сравнивает, как читается предложение с каждым из слов, и предлагает замену, только когда разница заметна. Проверьте значение и выберите нужное слово.",
+      "badExamples": [
+        "В следующем году начнётся предвыборная компания.",
+        "Это очень эффектный способ снизить расходы."
+      ],
+      "goodExamples": [
+        "В следующем году начнётся предвыборная кампания.",
+        "Это очень эффективный способ снизить расходы."
+      ],
+      "severity": "Suggestion",
+      "suggestions": [
+        "Замените слово паронимом, подходящим по смыслу."
+      ],
+      "safeToApply": false,
+      "source": "Словарь паронимов русского языка (Н. П. Колесников); перечень паронимов ЕГЭ (ФИПИ).",
+      "implementation": {
+        "engine": "spelling"
+      },
+      "tests": [
+        {
+          "name": "kampaniya",
+          "input": "В следующем году начнётся предвыборная компания.",
+          "shouldMatch": true,
+          "expectedSuggestion": "кампания"
+        },
+        {
+          "name": "kompaniya-correct",
+          "input": "Наша компания открыла новый офис.",
+          "shouldMatch": false
+        }
+      ]
     }
   ]
 }

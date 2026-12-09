@@ -1,4 +1,4 @@
-<UserControl x:Class="WriteLite.Views.Pages.PlaceholderPage"
+﻿<UserControl x:Class="WriteLite.Views.Pages.PlaceholderPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:WriteLite.Controls"
@@ -7,7 +7,7 @@
              FontFamily="{DynamicResource WlFont}">
     <!-- Informational page. Typography carries it: no card, no illustration. -->
     <ScrollViewer Style="{DynamicResource WlScrollViewer}">
-        <StackPanel MaxWidth="640" HorizontalAlignment="Left" Margin="36,34,36,40">
+        <StackPanel MaxWidth="640" Margin="36,34,36,40">
             <controls:SectionHeader x:Name="Header" Index="" Title="{x:Static res:Strings.Placeholder_DefaultTitle}" />
 
             <TextBlock x:Name="DescriptionText"

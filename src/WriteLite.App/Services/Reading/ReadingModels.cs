@@ -235,6 +235,15 @@ public sealed class ReadingProject
     /// </remarks>
     public int CoverVersion { get; set; }
 
+    /// <summary>The library folder the book is filed in; null for none.</summary>
+    public string? Folder { get; set; }
+
+    /// <summary>The author, when known (bundled classics always know it).</summary>
+    public string? Author { get; set; }
+
+    /// <summary>The catalogue id of a classic that ships with the application; null for the reader's own books.</summary>
+    public string? BundledId { get; set; }
+
     /// <summary>The line under the project title: «12 пометок · 4 закладки · 18 карточек · 37% прочитано».</summary>
     public string Summary()
     {
@@ -288,6 +297,19 @@ public sealed class ReadingProjectSummary
     /// <inheritdoc cref="ReadingProject.CoverVersion"/>
     public int CoverVersion { get; set; }
 
+    /// <inheritdoc cref="ReadingProject.Folder"/>
+    public string? Folder { get; set; }
+
+    /// <inheritdoc cref="ReadingProject.Author"/>
+    public string? Author { get; set; }
+
+    /// <inheritdoc cref="ReadingProject.BundledId"/>
+    public string? BundledId { get; set; }
+
+    /// <summary>True for a book that ships with the application.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsBundled => !string.IsNullOrEmpty(BundledId);
+
     /// <summary>The counts line shown on the library card.</summary>
     public string Details()
     {
@@ -316,7 +338,10 @@ public sealed class ReadingProjectSummary
         AnnotationCount = project.Annotations.Count,
         BookmarkCount = project.Bookmarks.Count,
         CardCount = project.Cards.Count,
-        CoverVersion = project.CoverVersion
+        CoverVersion = project.CoverVersion,
+        Folder = project.Folder,
+        Author = project.Author,
+        BundledId = project.BundledId
     };
 }
 
@@ -328,4 +353,10 @@ public sealed class ReadingLibraryDocument
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
     public List<ReadingProjectSummary> Projects { get; set; } = [];
+
+    /// <summary>Folders the reader made, in the order they were made. A folder may be empty.</summary>
+    public List<string> Folders { get; set; } = [];
+
+    /// <summary>Bundled classics the reader removed, so they are not put back on the next start.</summary>
+    public List<string> DismissedBundled { get; set; } = [];
 }

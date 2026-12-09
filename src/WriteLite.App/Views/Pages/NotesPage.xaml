@@ -1,4 +1,4 @@
-<UserControl x:Class="WriteLite.Views.Pages.NotesPage"
+﻿<UserControl x:Class="WriteLite.Views.Pages.NotesPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:notes="clr-namespace:WriteLite.Views.Notes"
@@ -104,17 +104,58 @@
                             <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconFilter}"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                         </Button>
-                        <Button x:Name="NewNoteButton" Style="{DynamicResource WlIconButton}" Width="30" Height="30"
-                                Click="NewNote_Click" ToolTip="Новая заметка (Ctrl+N)"
+                        <!-- «Новая» makes a note; the chevron chooses what kind. -->
+                        <Button x:Name="NewNoteButton" Style="{DynamicResource WlPrimaryButton}" MinHeight="30" Padding="10,0"
+                                Margin="6,0,0,0" Click="NewNote_Click" ToolTip="Новая заметка (Ctrl+N)"
                                 AutomationProperties.Name="Новая заметка">
-                            <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconNewDocument}"
-                                  Stroke="{DynamicResource WlBrand}" />
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconPlus}"
+                                      Stroke="{DynamicResource WlOnBrand}" VerticalAlignment="Center" />
+                                <TextBlock Text="Новая" Margin="5,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="NewKindButton" Style="{DynamicResource WlIconButton}" Width="26" Height="30" Margin="2,0,0,0"
+                                Click="NewKind_Click" ToolTip="Задача, список, событие…"
+                                AutomationProperties.Name="Создать другое">
+                            <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconChevronDown}" Width="12" Height="12"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                         </Button>
                     </StackPanel>
                 </Grid>
 
+                <!-- Quick capture: one line of ordinary Russian becomes a note, a task with a due
+                     date, or a checklist — see QuickCaptureParser. Enter files it and keeps the
+                     field for the next one; Ctrl+Enter files it and opens it. -->
+                <Border DockPanel.Dock="Top" x:Name="CaptureCard" Margin="14,14,12,0" CornerRadius="12" Padding="12,9,12,9"
+                        Background="{DynamicResource WlSurface}" BorderBrush="{DynamicResource WlLine}" BorderThickness="1">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconPlus}" VerticalAlignment="Top" Margin="0,2,0,0"
+                                  Stroke="{DynamicResource WlBrand}" />
+                            <TextBlock x:Name="CapturePlaceholder" Grid.Column="1" Margin="10,0,0,0" FontSize="13" TextWrapping="Wrap"
+                                       IsHitTestVisible="False" Foreground="{DynamicResource WlTextMuted}"
+                                       Text="Быстрая запись: «позвонить маме завтра в 18 #семья»" />
+                            <TextBox x:Name="CaptureBox" Grid.Column="1" Margin="8,0,0,0" FontSize="13" Padding="0"
+                                     Background="Transparent" BorderThickness="0" TextWrapping="Wrap" MaxLength="400"
+                                     Foreground="{DynamicResource WlText}" CaretBrush="{DynamicResource WlBrand}"
+                                     SelectionBrush="{DynamicResource WlBrandDim}" FocusVisualStyle="{x:Null}"
+                                     TextChanged="Capture_TextChanged" PreviewKeyDown="Capture_PreviewKeyDown"
+                                     GotKeyboardFocus="Capture_FocusChanged" LostKeyboardFocus="Capture_FocusChanged"
+                                     AutomationProperties.Name="Быстрая запись" />
+                        </Grid>
+                        <WrapPanel x:Name="CapturePreview" Margin="22,8,0,0" Visibility="Collapsed" />
+                        <TextBlock x:Name="CaptureHelp" Style="{DynamicResource WlCaption}" Margin="22,6,0,0" TextWrapping="Wrap"
+                                   Visibility="Collapsed" FontSize="11"
+                                   Text="Enter — сохранить · Ctrl+Enter — сохранить и открыть · «купить: молоко, хлеб» — список · «!» — закрепить" />
+                    </StackPanel>
+                </Border>
+
                 <TextBox DockPanel.Dock="Top" x:Name="SearchBox" Style="{DynamicResource WlSearchInput}"
-                         Margin="14,12,12,8" Tag="Поиск по заметкам"
+                         Margin="14,10,12,8" Tag="Поиск по заметкам"
                          TextChanged="Search_Changed" AutomationProperties.Name="Поиск по заметкам" />
 
                 <Border DockPanel.Dock="Bottom" x:Name="TrashBar" Visibility="Collapsed" Padding="14,10"
@@ -145,16 +186,20 @@
         <!-- ═══ Open note ═════════════════════════════════════════════════════ -->
         <Grid x:Name="DetailPane" Grid.Column="2">
             <notes:NoteEditorView x:Name="EditorView" Visibility="Collapsed" />
-            <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="32">
-                <Path Style="{DynamicResource WlIconLg}" Data="{DynamicResource WlIconNotes}"
-                      Stroke="{DynamicResource WlTextMuted}" HorizontalAlignment="Center" />
-                <TextBlock x:Name="EmptyTitle" Text="Выберите заметку" FontSize="16" FontWeight="SemiBold"
-                           Foreground="{DynamicResource WlText}" HorizontalAlignment="Center" Margin="0,14,0,0" />
-                <TextBlock Style="{DynamicResource WlCaption}" HorizontalAlignment="Center" Margin="0,6,0,14"
-                           Text="…или начните новую — в ней можно писать, рисовать и вести списки." />
-                <Button Style="{DynamicResource WlPrimaryButton}" Content="Новая заметка" HorizontalAlignment="Center"
-                        Padding="18,0" MinHeight="32" Click="NewNote_Click" />
-            </StackPanel>
+            <!--
+                Nothing open: a small picture, what is waiting today, and the three things people
+                start most — instead of an empty pane that only says «select a note».
+            -->
+            <ScrollViewer x:Name="EmptyState" Style="{DynamicResource WlScrollViewer}" VerticalScrollBarVisibility="Auto">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="32,40" MaxWidth="560">
+                    <Image Source="{DynamicResource WlArtDesk}" Width="220" Height="150" Stretch="Uniform" Opacity="0.95" />
+                    <TextBlock x:Name="EmptyTitle" Text="Выберите заметку" FontSize="20" FontWeight="SemiBold"
+                               Foreground="{DynamicResource WlText}" HorizontalAlignment="Center" Margin="0,18,0,0" />
+                    <TextBlock x:Name="TodayText" Style="{DynamicResource WlSecondary}" HorizontalAlignment="Center"
+                               TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,22" />
+                    <UniformGrid x:Name="QuickCreate" Columns="3" />
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
 
         <!-- ═══ Calendar (spans the list and the note) ══════════════════════ -->

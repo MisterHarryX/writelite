@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 
 namespace WriteLite.AI.Local;
@@ -35,12 +35,14 @@ public sealed class WordPieceTokenizer
         ClsId = Lookup("[CLS]", 1);
         SepId = Lookup("[SEP]", 2);
         PadId = Lookup("[PAD]", 3);
+        MaskId = Lookup("[MASK]", 4);
     }
 
     public int UnknownId { get; }
     public int ClsId { get; }
     public int SepId { get; }
     public int PadId { get; }
+    public int MaskId { get; }
     public int VocabularySize => _vocabulary.Count;
 
     private int Lookup(string token, int fallback)

@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using WriteLite.Language.Core;
 using WriteLite.Models;
 using WriteLite.Services.LanguageEngine;
@@ -21,6 +21,21 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
         new(() => ContextualCorrectionRefiner.TryLoad(), LazyThreadSafetyMode.ExecutionAndPublication);
 
     private ContextualCorrectionRefiner? _refiner = SharedRefiner.Value;
+
+    private static readonly Lazy<RussianParonymChecker?> SharedParonyms =
+        new(() => RussianParonymChecker.TryLoad(), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private bool _paronymsEnabled = true;
+
+    /// <summary>
+    /// The paronym check («предвыборная компания» → «кампания»). On by default; it switches
+    /// itself off when the model is not deployed.
+    /// </summary>
+    public bool ParonymCheckEnabled
+    {
+        get => _paronymsEnabled && SharedParonyms.Value is not null;
+        set => _paronymsEnabled = value;
+    }
 
     /// <summary>
     /// Grammatical fit of a candidate in its slot — preposition, numeral, modifiers, the noun
@@ -152,33 +167,59 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
                            ?? Personal.SuggestionRanking.Unchanged(suggestions);
             suggestions = personal.Suggestions;
 
-            if (_refiner is not null && suggestions.Count > 1 && !MixesScripts(suggestions)
-                && personal.Reason != Personal.PersonalRankReason.LearnedCorrection)
-            {
-                suggestions = _refiner.Rerank(text, match.Index, match.Length, suggestions, cancellationToken);
-            }
+            var learned = personal.Reason == Personal.PersonalRankReason.LearnedCorrection;
+            var lexiconOrder = suggestions;
 
-            // «на неделч» → «неделю», not «неделя»: of the forms the lexicon offers, or other
-            // forms of its first choice as close to what was typed, the one the slot takes wins.
-            if (personal.Reason != Personal.PersonalRankReason.LearnedCorrection
-                && suggestions.Count > 0
-                && !MixesScripts(suggestions)
-                && match.Value.All(IsRussianLetter)
-                && ContextFit is { } fit)
+            IReadOnlyList<string> Arrange(IReadOnlyList<string> list)
             {
-                tokens ??= Grammar.RussianTokens.Split(text);
-                var tokenIndex = tokens.FindIndex(t => t.Start == match.Index);
-                if (tokenIndex >= 0)
+                if (_refiner is not null && list.Count > 1 && !MixesScripts(list) && !learned)
                 {
-                    suggestions = fit.Rerank(text, tokens, tokenIndex, match.Value, suggestions);
+                    list = _refiner.Rerank(text, match.Index, match.Length, list, cancellationToken);
                 }
+
+                // «на неделч» → «неделю», not «неделя»: of the forms the lexicon offers, or other
+                // forms of its first choice as close to what was typed, the one the slot takes wins.
+                if (!learned && list.Count > 0 && !MixesScripts(list) && match.Value.All(IsRussianLetter)
+                    && ContextFit is { } fit)
+                {
+                    tokens ??= Grammar.RussianTokens.Split(text);
+                    var tokenIndex = tokens.FindIndex(t => t.Start == match.Index);
+                    if (tokenIndex >= 0)
+                    {
+                        list = fit.Rerank(text, tokens, tokenIndex, match.Value, list);
+                    }
+                }
+
+                return list;
             }
 
-            if (personal.Reason != Personal.PersonalRankReason.LearnedCorrection
-                && suggestions.Count > 0
+            // Whether the word is flagged at all is decided on the lexicon's order, as before.
+            suggestions = Arrange(lexiconOrder);
+            var gateCandidate = suggestions.Count > 0 ? suggestions[0] : null;
+
+            // Which fix is offered then follows how people actually go wrong: a spelling confusion
+            // (ь/ъ, д/т, an unstressed vowel) or a slip of the finger beats an unrelated letter.
+            // «сьел» led with «стел», «Дискорте» with «Дисконте», «Ниросеть» with «Низость» — the
+            // right word was second each time. Kept out of the flag decision above: moved in front
+            // of it, it made rare words look like typos of their nearest neighbour (Dec 2026).
+            if (!learned && lexiconOrder.Count > 1 && !MixesScripts(lexiconOrder) && match.Value.All(IsRussianLetter))
+            {
+                suggestions = Arrange(SlipOrder(match.Value, lexiconOrder));
+            }
+
+            // A candidate that reads exactly like the typed word once spelling confusions are
+            // folded away («Гогаля»/«Гоголя», «Дискорте»/«Дискорде») is the word that was meant,
+            // and may justify the flag on its own.
+            var soundsTheSame = suggestions.Count > 0
+                                && !string.Equals(suggestions[0], gateCandidate, StringComparison.Ordinal)
+                                && ConfusionFold(suggestions[0].ToLowerInvariant()) == ConfusionFold(match.Value.ToLowerInvariant());
+
+            if (!learned
+                && gateCandidate is not null
                 && match.Value.All(IsRussianLetter)
-                && !suggestions[0].Any(IsEnglishLetter)
-                && !LooksLikeATypo(text, match.Index, match.Value, suggestions[0]))
+                && !gateCandidate.Any(IsEnglishLetter)
+                && !LooksLikeATypo(text, match.Index, match.Value, gateCandidate)
+                && !(soundsTheSame && LooksLikeATypo(text, match.Index, match.Value, suggestions[0])))
             {
                 continue;
             }
@@ -262,6 +303,7 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
         }
 
         AddRealWordFindings(text, issues, protectedSpans, cancellationToken);
+        AddParonymFindings(text, issues, protectedSpans, cancellationToken);
         return issues;
     }
 
@@ -344,6 +386,64 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
                 RuleId: "ru.context.real-word",
                 LinguisticCategory: LinguisticIssueCategory.EndingError,
                 Confidence: Math.Clamp(finding.Confidence, 0.0, 1.0)));
+        }
+    }
+
+    /// <summary>
+    /// Paronyms and homophones, sentence by sentence: see <see cref="RussianParonymChecker"/>.
+    /// </summary>
+    private void AddParonymFindings(
+        string text,
+        List<TextIssue> issues,
+        IReadOnlyList<(int Start, int End)> protectedSpans,
+        CancellationToken cancellationToken)
+    {
+        if (!_paronymsEnabled || SharedParonyms.Value is not { } checker) return;
+
+        foreach (var (start, length) in SentenceWindowBuilder.Split(text))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (length < 2) continue;
+
+            var sentence = text.Substring(start, length);
+            IReadOnlyList<RussianParonymChecker.Finding> found;
+            try
+            {
+                found = checker.Check(sentence, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                CompatibilityLogger.Technical("paronym-check-failed", ex);
+                return;
+            }
+
+            foreach (var finding in found)
+            {
+                var at = start + finding.Start;
+                if (ProtectedTextSpans.Overlaps(at, finding.Length, protectedSpans)) continue;
+                if (DefaultUserDictionary.Contains(finding.Original)) continue;
+                var end = at + finding.Length;
+                if (issues.Any(i => i.Start < end && at < i.Start + i.Length)) continue;
+
+                issues.Add(new TextIssue(
+                    at,
+                    finding.Length,
+                    finding.Original,
+                    finding.Replacement,
+                    "Возможно, перепутаны похожие слова",
+                    $"«{finding.Original}» и «{finding.Replacement}» звучат похоже, но значат разное. "
+                    + $"В этом предложении, скорее всего, нужно «{finding.Replacement}».",
+                    IssueCategory.Grammar,
+                    IssueSeverity.Suggestion,
+                    CanApplyAutomatically: false,
+                    RuleId: "ru.context.paronym",
+                    LinguisticCategory: LinguisticIssueCategory.EndingError,
+                    Confidence: Math.Clamp(0.6 + finding.Gain / 40.0, 0.6, 0.9)));
+            }
         }
     }
 
@@ -518,6 +618,67 @@ public sealed partial class SpellTextAnalyzer(ISpellChecker spellChecker) : ITex
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// Stable reordering of spelling candidates by how plausible the mistake is: first by distance
+    /// under <see cref="ConfusionFold"/>, then by typing penalty. Ties keep the lexicon's order.
+    /// </summary>
+    internal static IReadOnlyList<string> SlipOrder(string typed, IReadOnlyList<string> suggestions)
+    {
+        var lowerTyped = typed.ToLowerInvariant();
+        var foldedTyped = ConfusionFold(lowerTyped);
+        return suggestions
+            .Select((candidate, order) =>
+            {
+                var lower = candidate.ToLowerInvariant();
+                var fold = Grammar.RussianContextFit.Distance(foldedTyped, ConfusionFold(lower));
+                var penalty = Grammar.RussianContextFit.Distance(lowerTyped, lower) == 1 ? SlipPenalty(lowerTyped, lower) : 3;
+                return (candidate, order, fold, penalty);
+            })
+            .OrderBy(x => x.fold)
+            .ThenBy(x => x.penalty)
+            .ThenBy(x => x.order)
+            .Select(x => x.candidate)
+            .ToList();
+    }
+
+    /// <summary>
+    /// <see cref="SpellingFold"/> plus the voicing pairs: «д/т», «б/п», «г/к», «з/с», «в/ф», «ж/ш»
+    /// are spelt by ear and confused at the end of a syllable — «Дискорте», «лотка».
+    /// </summary>
+    internal static string ConfusionFold(string word)
+    {
+        // «г» is said as «в» in «-ого / -его»: «сиводня», «нево», «чево».
+        var folded = SpellingFold(word.Replace("ого", "ово", StringComparison.Ordinal).Replace("его", "ево", StringComparison.Ordinal));
+        var builder = new System.Text.StringBuilder(folded.Length);
+        foreach (var c in folded)
+        {
+            builder.Append(c switch
+            {
+                'д' => 'т', 'б' => 'п', 'г' => 'к', 'з' => 'с', 'в' => 'ф', 'ж' => 'ш',
+                _ => c,
+            });
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>Typing penalty, with the orthographic confusions counted as no slip at all.</summary>
+    private static int SlipPenalty(string typed, string intended)
+    {
+        if (typed.Length == intended.Length)
+        {
+            for (var i = 0; i < typed.Length; i++)
+            {
+                if (typed[i] == intended[i]) continue;
+                var pair = (typed[i], intended[i]);
+                if (pair is ('ь', 'ъ') or ('ъ', 'ь') or ('е', 'ё') or ('ё', 'е')) return 0;
+                break;
+            }
+        }
+
+        return Grammar.RussianAgreementAnalyzer.TypingPenalty(typed, intended);
     }
 
     private static bool ShouldSkipToken(string value)

@@ -23,6 +23,15 @@ public partial class SettingsPage : UserControl
 
     public event Action<WriteLiteAppSettings>? SettingsChanged;
 
+    /// <summary>Raised with a section key when a link on this page opens another page.</summary>
+    public event Action<string>? NavigationRequested;
+
+    private void OpenEngine_Click(object sender, RoutedEventArgs e) => NavigationRequested?.Invoke("engine");
+
+    private void OpenDiagnostics_Click(object sender, RoutedEventArgs e) => NavigationRequested?.Invoke("diagnostics");
+
+    private void OpenChecks_Click(object sender, RoutedEventArgs e) => NavigationRequested?.Invoke("checks");
+
     public void Bind(WriteLiteAppSettings settings, IWriteLiteAutostartService autostart)
     {
         _settings = settings;
@@ -59,6 +68,7 @@ public partial class SettingsPage : UserControl
         UpdateLocalAiHint();
         BuildIssueKindList();
         ShowAdaptation();
+        ShowCurrentVersion();
         _loading = false;
     }
 
@@ -191,7 +201,7 @@ public partial class SettingsPage : UserControl
             }
         }
 
-        CmbLocalAiProfile.SelectedIndex = 1; // Standard
+        CmbLocalAiProfile.SelectedIndex = 2; // Quality
     }
 
     private void Setting_Changed(object sender, RoutedEventArgs e)
@@ -226,7 +236,7 @@ public partial class SettingsPage : UserControl
         }
         _settings.LocalAiEnabled = ChkLocalAi.IsChecked == true;
         _settings.PreferQwen = ChkPreferQwen.IsChecked == true;
-        _settings.LocalAiProfile = (CmbLocalAiProfile.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Standard";
+        _settings.LocalAiProfile = (CmbLocalAiProfile.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Quality";
         _settings.QwenEndpoint = TxtQwenEndpoint.Text?.Trim() ?? string.Empty;
 
         if (int.TryParse(TxtDelay.Text, out var delay))
@@ -284,7 +294,7 @@ public partial class SettingsPage : UserControl
         LocalAiStatusHint.Text = Strings.SETTINGS_AI_PROBE_CONNECTING;
         var endpoint = TxtQwenEndpoint.Text?.Trim() ?? "http://127.0.0.1:8742";
         var modelDir = Path.Combine(AppContext.BaseDirectory, "models", "writelight-qwen");
-        var profileName = (CmbLocalAiProfile.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Standard";
+        var profileName = (CmbLocalAiProfile.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Quality";
         var profile = profileName.Trim().ToLowerInvariant() switch
         {
             "lite" => WriteLite.AI.Contracts.AiModelProfile.Lite,

@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using WriteLite.Interop;
@@ -50,11 +50,13 @@ public sealed class ShellWindowBehavior : IDisposable
     private HwndSource? _source;
     private WindowState _stateBeforeFullScreen = WindowState.Normal;
     private Rect _boundsBeforeFullScreen = Rect.Empty;
+    private bool _changingState;
     private bool _disposed;
 
     public ShellWindowBehavior(Window window)
     {
         _window = window ?? throw new ArgumentNullException(nameof(window));
+        _window.StateChanged += OnStateChanged;
 
         if (new WindowInteropHelper(_window).Handle != IntPtr.Zero)
         {
@@ -105,12 +107,21 @@ public sealed class ShellWindowBehavior : IDisposable
 
         // Maximised already? The size is only recomputed when the window *becomes*
         // maximised, so it has to leave that state for the new answer to be asked for.
-        if (_window.WindowState == WindowState.Maximized)
+        _changingState = true;
+        try
         {
-            _window.WindowState = WindowState.Normal;
+            if (_window.WindowState == WindowState.Maximized)
+            {
+                _window.WindowState = WindowState.Normal;
+            }
+
+            _window.WindowState = WindowState.Maximized;
+        }
+        finally
+        {
+            _changingState = false;
         }
 
-        _window.WindowState = WindowState.Maximized;
         FullScreenChanged?.Invoke(true);
     }
 
@@ -149,8 +160,29 @@ public sealed class ShellWindowBehavior : IDisposable
 
         _disposed = true;
         _window.SourceInitialized -= OnSourceInitialized;
+        _window.StateChanged -= OnStateChanged;
         _source?.RemoveHook(OnWindowMessage);
         _source = null;
+    }
+
+    /// <summary>
+    /// Leaves fullscreen when Windows restores the window by some other route.
+    /// </summary>
+    /// <remarks>
+    /// F11 and Escape go through <see cref="ExitFullScreen"/>, but Win+Down, Aero Snap and
+    /// the taskbar's own commands restore the window directly. Without this the window
+    /// came back to normal size still believing it was fullscreen — no title bar, no way
+    /// to drag it, and the next F11 "entering" a fullscreen it was already in.
+    /// </remarks>
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        if (!IsFullScreen || _changingState || _window.WindowState != WindowState.Normal)
+        {
+            return;
+        }
+
+        IsFullScreen = false;
+        FullScreenChanged?.Invoke(false);
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)

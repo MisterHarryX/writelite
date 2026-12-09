@@ -62,11 +62,11 @@ public partial class EditorPage
     /// in-window notices rather than as dialogs.
     /// </remarks>
     internal Action<string, string> ReportError { get; set; } = static (title, message) =>
-        MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        Notice.Show(null, string.IsNullOrWhiteSpace(title) ? message : $"{title}. {message}", NoticeKind.Warning);
 
     /// <summary>Asks a yes/no question. Returns true to proceed.</summary>
     internal Func<string, string, bool> AskConfirmation { get; set; } = static (title, message) =>
-        MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+        Notice.Confirm(null, title, message, "Продолжить", "Отмена", danger: true);
 
     /// <summary>Opens a document on behalf of the shell, prompting about unsaved work first.</summary>
     public Task OpenFromShellAsync(string path) => OpenPathAsync(path);

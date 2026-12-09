@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds the WriteLite Windows release: publish, bundled Java runtime, installer,
     checksums and manifest.
@@ -48,7 +48,18 @@ param(
     [string] $JdkHome,
     [string] $InnoSetup,
     [switch] $SkipInstaller,
-    [switch] $SkipTests
+    [switch] $SkipTests,
+    # Where the installer will be downloadable. WriteLite's «Проверить обновления» reads the
+    # manifest from the site and downloads from this link, so it has to be filled in; {0} is
+    # the version. The default is the repository's GitHub release asset.
+    [string] $DownloadUrlFormat = 'https://github.com/MisterHarryX/writelite/releases/download/v{0}/WriteLite-Setup-{0}.exe',
+    # Where the installer downloads its components from; {0} is the version.
+    [string] $ComponentBaseUrlFormat = 'https://github.com/MisterHarryX/writelite/releases/download/v{0}/',
+    # payload.json of the previous release (path or URL). Components whose content did not
+    # change are then not re-packed or re-uploaded. Optional.
+    [string] $PreviousPayload,
+    # Short «what's new» text shown under «Доступна версия …» in the app. Optional.
+    [string] $Notes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -164,11 +175,14 @@ if (Test-Path $JdkLicense) {
 
 # --------------------------------------------------- prove the engine can start
 
-Step 'Verifying LanguageTool starts under the bundled runtime'
+Step 'Trimming the language engine to Russian and English'
 $EngineDir = Join-Path $Publish 'ThirdParty\LanguageEngine\6.4'
 if (-not (Test-Path (Join-Path $EngineDir 'languagetool-server.jar'))) {
     Fail "Published tree has no language engine at $EngineDir"
 }
+& (Join-Path $PSScriptRoot 'trim-language-engine.ps1') -EngineDir $EngineDir
+
+Step 'Verifying LanguageTool starts under the bundled runtime'
 $probePort = 18999
 $probe = Start-Process -FilePath (Join-Path $JavaOut 'bin\java.exe') `
     -ArgumentList @('-Xmx512m', '-cp', "$EngineDir\languagetool-server.jar;$EngineDir\libs\*",
@@ -191,6 +205,16 @@ try {
         Fail "LanguageTool did not start under the bundled runtime. See engine-probe-err.log."
     }
     Write-Host '    engine answered on /v2/languages'
+
+    # And still checks both languages after the trim: a missing dictionary only shows up here.
+    foreach ($case in @(@('ru-RU', 'Я пошол домой.'), @('en-US', 'He go to the shcool.'))) {
+        $answer = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$probePort/v2/check" `
+            -Body @{ language = $case[0]; text = $case[1] } -TimeoutSec 90
+        if (-not $answer.matches -or $answer.matches.Count -eq 0) {
+            Fail "LanguageTool found nothing in a known-bad $($case[0]) sentence after trimming."
+        }
+        Write-Host "    $($case[0]) check: $($answer.matches.Count) finding(s)"
+    }
 } finally {
     if (-not $probe.HasExited) { Stop-Process -Id $probe.Id -Force -ErrorAction SilentlyContinue }
 }
@@ -219,16 +243,35 @@ if ($SkipInstaller) {
     return
 }
 
+# ------------------------------------------------------------ download components
+
+Step 'Packing download components'
+$Dist = Join-Path $OutputRoot 'dist'
+$PayloadDir = Join-Path $OutputRoot "payload-$Version"
+New-Item -ItemType Directory -Force -Path $Dist, $PayloadDir | Out-Null
+$BaseUrl = $ComponentBaseUrlFormat -f $Version
+
+$packArgs = @(
+    (Join-Path $PSScriptRoot 'pack_components.py'),
+    '--staging', $Staging,
+    '--out', $PayloadDir,
+    '--version', $Version,
+    '--base-url', $BaseUrl
+)
+# Components unchanged since the previous release are not re-uploaded: the new payload
+# points at the archive the previous release already published.
+if ($PreviousPayload) { $packArgs += @('--previous', $PreviousPayload) }
+& python -I @packArgs
+if ($LASTEXITCODE -ne 0) { Fail 'Packing components failed.' }
+
 # -------------------------------------------------------------------- installer
 
-Step 'Compiling the installer (Inno Setup)'
-$Dist = Join-Path $OutputRoot 'dist'
-New-Item -ItemType Directory -Force -Path $Dist | Out-Null
-
+Step 'Compiling the online installer (Inno Setup)'
 & $InnoSetup `
     "/DAppVersion=$Version" `
     "/DSourceDir=$Staging" `
     "/DOutDir=$Dist" `
+    "/DPayloadDir=$PayloadDir" `
     "/DAssetsDir=$(Join-Path $RepoRoot 'installer\assets')" `
     $IssFile
 if ($LASTEXITCODE -ne 0) { Fail 'ISCC failed.' }
@@ -242,11 +285,16 @@ if (-not (Test-Path $Setup)) { Fail "Installer not produced: $Setup" }
 Step 'Computing checksums'
 $setupItem = Get-Item $Setup
 $setupHash = (Get-FileHash $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
+$payload = Get-Content (Join-Path $PayloadDir 'payload.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 
-"$setupHash  $SetupName" | Set-Content (Join-Path $Dist 'SHA256SUMS.txt') -Encoding ascii
+$sums = @("$setupHash  $SetupName")
+foreach ($component in $payload.components) {
+    $sums += "$($component.sha256)  $($component.file)"
+}
+$sums | Set-Content (Join-Path $Dist 'SHA256SUMS.txt') -Encoding ascii
 
 $manifest = [ordered]@{
-    schemaVersion = 1
+    schemaVersion = 2
     product       = 'WriteLite'
     version       = $Version
     channel       = 'stable'
@@ -256,33 +304,48 @@ $manifest = [ordered]@{
     minimumOs     = 'Windows 10 (x64)'
     offline       = $true
     codeSigned    = $false
-    installedSizeBytes = [int64]$stageStats.Sum
+    copyright     = '© 2026 Ставицкий Сергей Сергеевич'
+    license       = 'Apache-2.0'
+    installedSizeBytes = [int64]$payload.installedBytes
+    downloadSizeBytes  = [int64]$payload.downloadBytes
     components    = [ordered]@{
         languageModel  = 'WriteLite-Qwen-0.6B-GEC-1.0.1'
         modelRuntime   = 'llama.cpp (GGUF, CPU only)'
-        languageEngine = 'LanguageTool 6.4'
+        languageEngine = 'LanguageTool 6.4 (ru, en)'
         javaRuntime    = "OpenJDK $((Get-Item (Join-Path $JavaOut 'bin\java.exe')).VersionInfo.ProductVersion) (jlink, bundled)"
         spelling       = 'Hunspell ru_RU / en_US'
         dotnet         = 'self-contained .NET 10 (no runtime install required)'
     }
+    downloads     = @($payload.components | ForEach-Object {
+        [ordered]@{
+            id = $_.id; title = $_.title; release = $_.release
+            sizeBytes = [int64]$_.sizeBytes; installedBytes = [int64]$_.installedBytes
+            sha256 = $_.sha256; url = $_.url
+        }
+    })
+    notes         = $Notes
     artifacts     = @(
         [ordered]@{
             kind      = 'installer'
             name      = $SetupName
             sizeBytes = [int64]$setupItem.Length
             sha256    = $setupHash
-            url       = $null
+            url       = ($DownloadUrlFormat -f $Version)
         }
     )
 }
-# UTF-8 *without* a BOM. Windows PowerShell's -Encoding utf8 writes one, and the
-# website reads this file with JSON.parse, which throws on a leading BOM — the
-# download page then silently fell back to "—" for size, date and checksum with
-# no error anywhere. Written through .NET so the encoding is not up to the host.
+# UTF-8 *without* a BOM: the website reads this file with JSON.parse, which throws on
+# a leading BOM. Written through .NET so the encoding is not up to the host.
 [System.IO.File]::WriteAllText(
     (Join-Path $Dist 'release-manifest.json'),
     ($manifest | ConvertTo-Json -Depth 6),
     (New-Object System.Text.UTF8Encoding $false))
+
+foreach ($component in $payload.components) {
+    $local = Join-Path $PayloadDir $component.file
+    $state = if (Test-Path $local) { 'new' } else { "reused from $($component.release)" }
+    Write-Host ('    {0,-10} {1,8:N1} MB  {2}' -f $component.id, ($component.sizeBytes / 1MB), $state)
+}
 
 Write-Host ''
 Write-Host 'Release build complete.' -ForegroundColor Green

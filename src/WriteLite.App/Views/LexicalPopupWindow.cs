@@ -488,7 +488,10 @@ public sealed class LexicalPopupWindow : Window
         if (!string.IsNullOrEmpty(pos)) parts.Add(pos);
 
         var m = result.Morphology;
-        if (!string.IsNullOrEmpty(m?.Aspect)) parts.Add($"{m.Aspect} вид");
+        // Aspect belongs to verbs. «данные» is also a participle of «дать», and the card
+        // used to describe the noun as «существительное · совершенный вид».
+        if (!string.IsNullOrEmpty(m?.Aspect) && result.PartOfSpeech is LexicalPartOfSpeech.Verb or LexicalPartOfSpeech.Unknown)
+            parts.Add($"{m.Aspect} вид");
         else if (result.PartOfSpeech == LexicalPartOfSpeech.Noun && !string.IsNullOrEmpty(m?.Gender)) parts.Add($"{m.Gender} род");
         if (!string.IsNullOrEmpty(m?.Register)) parts.Add(m.Register);
 
@@ -778,9 +781,9 @@ var copy = CreateGhostButton(Strings.EditorAi_Copy, double.NaN, 28);
     /// <remarks>
     /// The values come from the same <c>TranslationIndex</c> the dictionary page and the
     /// editor's word panel read — the card composes the existing services rather than
-    /// acquiring a dictionary of its own. Each translation is copyable, because the reason
-    /// someone double-clicks an English word mid-sentence is usually to put its Russian in
-    /// what they are writing.
+    /// acquiring a dictionary of its own. Each translation replaces the word in place, because
+    /// the reason someone double-clicks a word mid-sentence is usually to put its translation
+    /// in what they are writing.
     /// </remarks>
     private void PopulateTranslations(IReadOnlyList<string> translations)
     {
@@ -814,11 +817,23 @@ var copy = CreateGhostButton(Strings.EditorAi_Copy, double.NaN, 28);
                 VerticalAlignment = VerticalAlignment.Center
             });
 
-            var copy = CreateGhostButton(Strings.EditorAi_Copy, double.NaN, 28);
+            // «Заменить» puts the translation where the word was, like a synonym does; only a
+            // field WriteLite cannot write to falls back to copying.
             var captured = value;
-            copy.Click += (_, _) => CopyToClipboard(captured);
-            Grid.SetColumn(copy, 1);
-            grid.Children.Add(copy);
+            Button action;
+            if (_supportsWrite && _range is not null)
+            {
+                action = CreateAccentButton(Strings.Editor_Replace);
+                action.Click += (_, _) => RequestReplace(captured);
+            }
+            else
+            {
+                action = CreateGhostButton(Strings.EditorAi_Copy, double.NaN, 28);
+                action.Click += (_, _) => CopyToClipboard(captured);
+            }
+
+            Grid.SetColumn(action, 1);
+            grid.Children.Add(action);
 
             row.Child = grid;
             _translationsPanel.Children.Add(row);

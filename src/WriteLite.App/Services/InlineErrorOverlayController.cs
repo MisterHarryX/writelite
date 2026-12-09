@@ -1,4 +1,4 @@
-using WriteLite.Models;
+﻿using WriteLite.Models;
 using WriteLite.Views;
 using System.Windows.Media;
 
@@ -59,6 +59,26 @@ public sealed class InlineErrorOverlayController : IDisposable
     /// A click went through to the field at this physical point. Raises <see cref="IssueClicked"/>
     /// when it landed on an underlined word; returns whether it did.
     /// </summary>
+    /// <summary>The underlined issue at this point right now, without opening anything.</summary>
+    /// <remarks>
+    /// Asked when the button goes down. By the time it comes up the field has moved its caret
+    /// and WriteLite may already have hidden the layer as "activity in the field", so a test
+    /// made only on release found nothing and the click was silently lost.
+    /// </remarks>
+    public bool TryHitAt(System.Windows.Point physicalScreenPoint, out TextIssue? issue, out System.Windows.Rect anchor)
+    {
+        issue = null;
+        anchor = System.Windows.Rect.Empty;
+        return _enabled && _window.TryHitTestPhysical(physicalScreenPoint, out issue, out anchor) && issue is not null;
+    }
+
+    /// <summary>Opens the card for an issue found by <see cref="TryHitAt"/>.</summary>
+    public void OpenIssue(TextIssue issue, System.Windows.Rect anchor)
+    {
+        CompatibilityLogger.Technical("inline-issue-clicked", $"rule={issue.RuleId} via=press");
+        OnWindowIssueClicked(this, new InlineIssueClickedEventArgs(issue, anchor));
+    }
+
     public bool TryClickAt(System.Windows.Point physicalScreenPoint)
     {
         if (!_enabled || !_window.TryHitTestPhysical(physicalScreenPoint, out var issue, out var anchor) || issue is null)

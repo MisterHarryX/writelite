@@ -128,7 +128,7 @@ public sealed class WriteLiteSettingsStoreTests
         Assert.AreEqual(WriteLiteSettingsStore.CurrentSchemaVersion, s.SchemaVersion);
         Assert.IsTrue(s.LocalAiEnabled);
         Assert.IsTrue(s.PreferQwen);
-        Assert.AreEqual("Standard", s.LocalAiProfile);
+        Assert.AreEqual("Quality", s.LocalAiProfile);
         Assert.AreEqual("http://127.0.0.1:8742", s.QwenEndpoint);
     }
 
@@ -173,12 +173,12 @@ public sealed class WriteLiteSettingsStoreTests
 
         Assert.IsTrue(s.LocalAiEnabled);
         Assert.IsTrue(s.PreferQwen);
-        Assert.AreEqual("Standard", s.LocalAiProfile);
+        Assert.AreEqual("Quality", s.LocalAiProfile);
         Assert.AreEqual("http://127.0.0.1:8742", s.QwenEndpoint);
     }
 
     [TestMethod]
-    public void Load_UnknownProfile_ReplacedWithStandard()
+    public void Load_UnknownProfile_ReplacedWithQuality()
     {
         var path = TempPath();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -192,7 +192,21 @@ public sealed class WriteLiteSettingsStoreTests
         var store = new WriteLiteSettingsStore(path);
         var s = store.Load();
 
-        Assert.AreEqual("Standard", s.LocalAiProfile);
+        Assert.AreEqual("Quality", s.LocalAiProfile);
+    }
+
+    [TestMethod]
+    public void Load_Schema4_OldDefaultStandard_MovesToQuality_ButLiteStays()
+    {
+        var path = TempPath();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """{ "SchemaVersion": 4, "LocalAiProfile": "Standard" }""");
+        Assert.AreEqual("Quality", new WriteLiteSettingsStore(path).Load().LocalAiProfile);
+
+        var lite = TempPath();
+        Directory.CreateDirectory(Path.GetDirectoryName(lite)!);
+        File.WriteAllText(lite, """{ "SchemaVersion": 4, "LocalAiProfile": "Lite" }""");
+        Assert.AreEqual("Lite", new WriteLiteSettingsStore(lite).Load().LocalAiProfile);
     }
 
     [TestMethod]
@@ -280,8 +294,8 @@ public sealed class WriteLiteSettingsStoreTests
         var store = new WriteLiteSettingsStore(path);
         store.Save(new WriteLiteAppSettings());
         var json = File.ReadAllText(path);
-        // Schema 4 renames the local-AI keys to WriteAI.
-        StringAssert.Contains(json, """"SchemaVersion": 4"""");
+        // Schema 5: Quality is the default WriteAI profile.
+        StringAssert.Contains(json, """"SchemaVersion": 5"""");
     }
 
     private static string TempPath()

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 using WriteLite.Language.Russian;
@@ -55,6 +55,7 @@ public sealed class LexicalPackCatalogService
         var packs = new List<LexicalPackDescriptor>();
         AddDocumentPack(packs, Path.Combine(_bundledRoot, "writelight-lexical-open.json"), builtIn: true);
         AddDocumentPack(packs, Path.Combine(_bundledRoot, "writelight-lexical-core.json"), builtIn: true);
+        AddDatabasePacks(packs);
         AddHistoricalPack(packs);
 
         if (Directory.Exists(_userRoot))
@@ -217,6 +218,48 @@ public sealed class LexicalPackCatalogService
                 : loaded.Index?.Values.Select(entry => entry.Lemma).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
             SafeLength(path), File.GetLastWriteTimeUtc(path), builtIn, enabled, true,
             enabled ? (manifest.IsDemo ? "Ограниченный пакет" : "Установлен") : "Отключён", path);
+    }
+
+    /// <summary>
+    /// Lists the packs the lexical database carries, with the licence and source recorded in it.
+    /// </summary>
+    /// <remarks>
+    /// The release ships the database alone: the JSON packs it was built from are 94 MB that
+    /// the dictionary never reads once the database opens. Their one remaining job was this
+    /// list — which packs are installed and under which licence — and the database records the
+    /// same manifest per language, so the list is read from there. A JSON pack that is present
+    /// (a development tree) keeps its own row and the database row for that language is skipped.
+    /// </remarks>
+    private void AddDatabasePacks(List<LexicalPackDescriptor> packs)
+    {
+        var path = Path.Combine(_bundledRoot, "writelight-lexical.db");
+        using var store = SqliteLexicalStore.TryOpen(path);
+        if (store is null) return;
+
+        foreach (var (language, name) in new[] { (LexicalLanguage.Russian, "Русский"), (LexicalLanguage.English, "Английский") })
+        {
+            if (store.GetManifest(language) is not { } manifest) continue;
+            if (packs.Any(pack => string.Equals(pack.Id, manifest.PackId, StringComparison.OrdinalIgnoreCase))) continue;
+
+            var license = manifest.License;
+
+            packs.Add(new LexicalPackDescriptor(
+                manifest.PackId,
+                string.IsNullOrWhiteSpace(manifest.DisplayName) ? $"Словарь ({name.ToLowerInvariant()})" : manifest.DisplayName,
+                name,
+                "Леммы, словоформы, толкования, синонимы и антонимы",
+                manifest.Source ?? "local",
+                license,
+                manifest.PackVersion,
+                manifest.EntryCount > 0 ? manifest.EntryCount : null,
+                SafeLength(path),
+                File.GetLastWriteTimeUtc(path),
+                true,
+                true,
+                true,
+                "Установлен",
+                path));
+        }
     }
 
     private void AddHistoricalPack(List<LexicalPackDescriptor> packs)

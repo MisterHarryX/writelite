@@ -64,6 +64,20 @@ public sealed class WriteLiteIssueMapper
             return null;
         }
 
+        // The engine's English speller is American: it reported «neighbours», «centre» and
+        // «favourite» as typos, and the single suggestion made them auto-appliable — a British
+        // writer's text was silently Americanised. A word WriteLite's own English check
+        // accepts (British forms included) is not a spelling error. December 2026, en_dev_v1.
+        if (match.CheckedLanguage == "en"
+            // Only the dictionary speller. Grammar and confused-word rules flag real words on
+            // purpose («an» before a consonant, «your» for «you're») and must stay.
+            && (match.Rule?.Id?.StartsWith("MORFOLOGIK_RULE", StringComparison.OrdinalIgnoreCase) ?? false)
+            && !original.Contains(' ')
+            && WriteLite.Services.Spelling.EnglishSpelling.IsKnown(original))
+        {
+            return null;
+        }
+
         var replacements = match.Replacements ?? [];
         var nonEmpty = replacements
             .Select(r => r.Value)
@@ -96,6 +110,18 @@ public sealed class WriteLiteIssueMapper
                     .OrderByDescending(x => CommonPrefix(original, x.value))
                     .ThenBy(x => x.order)
                     .First().value;
+            }
+
+            // The English speller ranks names and abbreviations alongside words: «pefer» led
+            // with «Peter», «unil» with «UNIL». A word typed in lower case is an ordinary word,
+            // so the first lower-case suggestion leads when there is one.
+            if (match.CheckedLanguage == "en"
+                && (match.Rule?.Id?.StartsWith("MORFOLOGIK_RULE", StringComparison.OrdinalIgnoreCase) ?? false)
+                && original.Length > 0 && original.All(c => !char.IsLetter(c) || char.IsLower(c))
+                && replacement.Any(char.IsUpper)
+                && nonEmpty.FirstOrDefault(v => v.All(c => !char.IsLetter(c) || char.IsLower(c))) is { } lower)
+            {
+                replacement = lower;
             }
 
             if (!IsAcceptableReplacement(original, replacement, match, out var safeForAuto))

@@ -11,7 +11,7 @@
         writer can decide without guessing.
     -->
     <ScrollViewer Style="{DynamicResource WlScrollViewer}">
-        <StackPanel MaxWidth="720" HorizontalAlignment="Left" Margin="36,30,36,48">
+        <StackPanel MaxWidth="720" Margin="36,30,36,48">
 
             <!-- ═══ 01 Общие ════════════════════════════════════════════════ -->
             <controls:SectionHeader Index="01" Title="{x:Static res:Strings.SETTINGS_SECTION_GENERAL}"
@@ -67,7 +67,7 @@
                                     Description="{x:Static res:Strings.SETTINGS_SECTION_CHECKING_DESC}"
                                     Margin="0,40,0,0" />
             <StackPanel Margin="0,4,0,0">
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_EXTENDED}"
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_EXTENDED}"
                                      Description="{x:Static res:Strings.SETTINGS_EXTENDED_DESC}">
                     <controls:SettingRow.Control>
                         <CheckBox x:Name="ChkExtended" Style="{DynamicResource WlToggleSwitch}"
@@ -118,7 +118,10 @@
                 </controls:SettingRow>
             </StackPanel>
 
-            <!-- Что считать ошибкой: each kind is its own switch, generated from IssueKindCatalog. -->
+            <!-- «Что считать ошибкой» and «Адаптация» moved to «Мой словарь → Проверки» in
+                 December 2026; the list is kept here, hidden, so the existing code paths that
+                 refresh it keep working. -->
+            <StackPanel Visibility="Collapsed">
             <TextBlock Style="{DynamicResource WlSectionLabel}" Margin="0,30,0,4" Text="ЧТО СЧИТАТЬ ОШИБКОЙ" />
             <TextBlock Style="{DynamicResource WlCaption}" TextWrapping="Wrap" Margin="0,0,0,6"
                        Text="Выключите то, что не хотите видеть. Остальная проверка продолжит работать — и в редакторе, и в других программах." />
@@ -133,12 +136,20 @@
                     Margin="0,10,0,0" Content="Сбросить адаптацию" Click="ResetAdaptation_Click"
                     AutomationProperties.Name="Сбросить адаптацию к пользователю" />
 
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
+                <Button Style="{DynamicResource WlSecondaryButton}" Content="{x:Static res:Strings.SETTINGS_OPEN_CHECKS}" Click="OpenChecks_Click" />
+            </StackPanel>
+            <TextBlock Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}" TextWrapping="Wrap" Margin="0,8,0,0"
+                       Text="{x:Static res:Strings.SETTINGS_OPEN_CHECKS_DESC}" />
+
             <!-- ═══ 03 Языки ════════════════════════════════════════════════ -->
             <controls:SectionHeader Index="03" Title="{x:Static res:Strings.SETTINGS_SECTION_LANGUAGES}"
                                     Description="{x:Static res:Strings.SETTINGS_SECTION_LANGUAGES_DESC}"
                                     Margin="0,40,0,0" />
             <StackPanel Margin="0,4,0,0">
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_LANGUAGE}"
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_LANGUAGE}"
                                      Description="{x:Static res:Strings.SETTINGS_LANGUAGE_DESC}">
                     <controls:SettingRow.Control>
                         <TextBlock Text="{x:Static res:Strings.SETTINGS_LANGUAGE_RUSSIAN}" Style="{DynamicResource WlMonoValue}"
@@ -161,7 +172,7 @@
                                     Description="{x:Static res:Strings.SETTINGS_SECTION_UI_DESC}"
                                     Margin="0,40,0,0" />
             <StackPanel Margin="0,4,0,0">
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_DELAY}"
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_DELAY}"
                                      Description="{x:Static res:Strings.SETTINGS_DELAY_DESC}">
                     <controls:SettingRow.Control>
                         <TextBox x:Name="TxtDelay" Style="{DynamicResource WlSmallInput}"
@@ -170,7 +181,7 @@
                     </controls:SettingRow.Control>
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_MAX_LENGTH}"
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_MAX_LENGTH}"
                                      Description="{x:Static res:Strings.SETTINGS_MAX_LENGTH_DESC}">
                     <controls:SettingRow.Control>
                         <TextBox x:Name="TxtMaxLen" Style="{DynamicResource WlSmallInput}"
@@ -179,7 +190,7 @@
                     </controls:SettingRow.Control>
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_IDLE_GRACE}"
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_IDLE_GRACE}"
                                      Description="{x:Static res:Strings.SETTINGS_IDLE_GRACE_DESC}">
                     <controls:SettingRow.Control>
                         <TextBox x:Name="TxtIdleGrace" Style="{DynamicResource WlSmallInput}" Width="72"
@@ -197,7 +208,7 @@
                     </controls:SettingRow.Control>
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_HIDE_PANEL}">
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_HIDE_PANEL}">
                     <controls:SettingRow.Control>
                         <CheckBox x:Name="ChkHidePanel" Style="{DynamicResource WlToggleSwitch}"
                                   AutomationProperties.Name="{x:Static res:Strings.SETTINGS_HIDE_PANEL_AP_NAME}"
@@ -205,7 +216,7 @@
                     </controls:SettingRow.Control>
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_ONLY_EDITING}">
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_ONLY_EDITING}">
                     <controls:SettingRow.Control>
                         <CheckBox x:Name="ChkOnlyEditing" Style="{DynamicResource WlToggleSwitch}"
                                   AutomationProperties.Name="{x:Static res:Strings.SETTINGS_ONLY_EDITING_AP_NAME}"
@@ -231,7 +242,7 @@
                     </controls:SettingRow.Control>
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_MINIMIZE_DUP}"
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_MINIMIZE_DUP}"
                                      Description="{x:Static res:Strings.SETTINGS_MINIMIZE_DUP_DESC}">
                     <controls:SettingRow.Control>
                         <CheckBox x:Name="ChkMinimizeDup" Style="{DynamicResource WlToggleSwitch}"
@@ -249,23 +260,16 @@
                 </controls:SettingRow>
             </StackPanel>
 
-            <Border Style="{DynamicResource WlCard}" Margin="0,20,0,0" Padding="16,14">
-                <StackPanel>
-                    <TextBlock Style="{DynamicResource WlCardTitle}" Text="{x:Static res:Strings.SETTINGS_SYSTEM_SPELLING_TITLE}" />
-                    <TextBlock Style="{DynamicResource WlSecondary}" Margin="0,7,0,10"
-                               Text="{x:Static res:Strings.SETTINGS_SYSTEM_SPELLING_BODY}" />
-                    <TextBlock Style="{DynamicResource WlCaption}" Margin="0,0,0,5"
-                               Text="{x:Static res:Strings.SETTINGS_SYSTEM_SPELLING_EDGE}" />
-                    <TextBlock Style="{DynamicResource WlCaption}" Margin="0,0,0,5"
-                               Text="{x:Static res:Strings.SETTINGS_SYSTEM_SPELLING_WORD}" />
-                    <TextBlock Style="{DynamicResource WlCaption}" Margin="0,0,0,5"
-                               Text="{x:Static res:Strings.SETTINGS_SYSTEM_SPELLING_NOTEPAD}" />
-                    <TextBlock Style="{DynamicResource WlCaption}"
-                               Text="{x:Static res:Strings.SETTINGS_SYSTEM_SPELLING_OUTLOOK}" />
-                </StackPanel>
-            </Border>
 
-            <!-- ═══ 05 WriteAI ══════════════════════════════════════════════ -->
+            <!-- Rows marked Collapsed above (analysis delay, length limit, idle grace, the
+                 extended engine, duplicate suppression, panel behaviour, the fixed language)
+                 are technical knobs. Their values are still read and saved; they are just
+                 not put in front of someone who wants to write. December 2026. -->
+
+            <!-- ═══ 05 WriteAI ══════════════════════════════════════════════
+                 Profile, server address and "prefer WriteAI" are kept in the file but not
+                 shown: the strongest profile is the default, the server is local and fixed,
+                 and none of the three meant anything to someone who just writes. -->
             <controls:SectionHeader Index="05" Title="WriteAI"
                                     Description="{x:Static res:Strings.SETTINGS_SECTION_AI_DESC}"
                                     Margin="0,40,0,0" />
@@ -278,7 +282,7 @@
                     </controls:SettingRow.Control>
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_AI_PREFER}">
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_AI_PREFER}">
                     <controls:SettingRow.Control>
                         <CheckBox x:Name="ChkPreferQwen" Style="{DynamicResource WlToggleSwitch}"
                                   AutomationProperties.Name="{x:Static res:Strings.SETTINGS_AI_PREFER_AP_NAME}"
@@ -286,7 +290,7 @@
                     </controls:SettingRow.Control>
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_AI_PROFILE}"
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_AI_PROFILE}"
                                      Description="{x:Static res:Strings.SETTINGS_AI_PROFILE_DESC}">
                     <controls:SettingRow.Control>
                         <ComboBox x:Name="CmbLocalAiProfile" Style="{DynamicResource WlComboBox}"
@@ -301,7 +305,7 @@
                     </controls:SettingRow.Control>
                 </controls:SettingRow>
 
-                <controls:SettingRow Label="{x:Static res:Strings.SETTINGS_AI_ENDPOINT}"
+                <controls:SettingRow Visibility="Collapsed" Label="{x:Static res:Strings.SETTINGS_AI_ENDPOINT}"
                                      Description="{x:Static res:Strings.SETTINGS_AI_ENDPOINT_DESC}">
                     <controls:SettingRow.Control>
                         <TextBox x:Name="TxtQwenEndpoint" Style="{DynamicResource WlTextInput}"
@@ -317,6 +321,7 @@
 
             <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                 <Button Style="{DynamicResource WlSecondaryButton}" Content="{x:Static res:Strings.SETTINGS_AI_PROBE}" Click="ProbeWriteAi_Click" />
+                <Button Style="{DynamicResource WlTextButton}" Content="{x:Static res:Strings.SETTINGS_OPEN_ENGINE}" Click="OpenEngine_Click" Margin="8,0,0,0" />
             </StackPanel>
             <TextBlock x:Name="LocalAiStatusHint" Style="{DynamicResource WlCaption}" Margin="0,10,0,0" />
 
@@ -335,12 +340,85 @@
             </StackPanel>
             <TextBlock x:Name="ShortcutHint" Style="{DynamicResource WlCaption}" Margin="0,10,0,0" TextWrapping="Wrap" />
 
-            <controls:SectionHeader Index="07" Title="{x:Static res:Strings.SETTINGS_SECTION_PRIVACY}" Margin="0,40,0,0" />
-            <TextBlock Style="{DynamicResource WlBody}"
-                       Foreground="{DynamicResource WlTextSecondary}"
-                       LineHeight="23"
-                       Margin="0,18,0,0"
-                       Text="{x:Static res:Strings.SETTINGS_PRIVACY_BODY}" />
+            <!-- ═══ 07 Обновления ═══════════════════════════════════════════ -->
+            <controls:SectionHeader Index="07" Title="{x:Static res:Strings.SETTINGS_SECTION_UPDATES}"
+                                    Description="{x:Static res:Strings.SETTINGS_SECTION_UPDATES_DESC}"
+                                    Margin="0,40,0,0" />
+            <Border Style="{DynamicResource WlCard}" CornerRadius="12" Padding="18,16" Margin="0,16,0,0">
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="UpdateVersionText" Style="{DynamicResource WlCardTitle}" />
+                            <TextBlock x:Name="UpdateStatusText" Style="{DynamicResource WlCaption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Text="{x:Static res:Strings.Update_NotChecked}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                            <Button x:Name="CheckUpdatesButton" Style="{DynamicResource WlSecondaryButton}"
+                                    Content="{x:Static res:Strings.Update_Check}" Click="CheckUpdates_Click" />
+                            <Button x:Name="InstallUpdateButton" Style="{DynamicResource WlPrimaryButton}" Margin="8,0,0,0"
+                                    Content="{x:Static res:Strings.Update_Install}" Click="InstallUpdate_Click" Visibility="Collapsed" />
+                        </StackPanel>
+                    </Grid>
+                    <ProgressBar x:Name="UpdateProgress" Height="3" Margin="0,14,0,0" Visibility="Collapsed"
+                                 Minimum="0" Maximum="1"
+                                 Background="{DynamicResource WlRaised}" Foreground="{DynamicResource WlBrand}" BorderThickness="0" />
+                    <TextBlock x:Name="UpdateNotesText" Style="{DynamicResource WlSecondary}" TextWrapping="Wrap"
+                               Margin="0,12,0,0" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+
+            <!-- ═══ 08 Приватность ══════════════════════════════════════════
+                 Three promises as cards rather than a paragraph, and the way to see for
+                 oneself: the folder where everything WriteLite keeps actually lives. -->
+            <controls:SectionHeader Index="08" Title="{x:Static res:Strings.SETTINGS_SECTION_PRIVACY}"
+                                    Description="{x:Static res:Strings.Privacy_Lead}" Margin="0,40,0,0" />
+            <UniformGrid Columns="3" Margin="0,16,-12,0">
+                <Border Style="{DynamicResource WlCard}" CornerRadius="12" Padding="16,16" Margin="0,0,12,0">
+                    <StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="#1FEC6C08" HorizontalAlignment="Left">
+                            <Path Style="{DynamicResource WlIcon}" Data="{DynamicResource WlIconPrivacy}" Stroke="{DynamicResource WlBrand}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Style="{DynamicResource WlCardTitle}" Text="{x:Static res:Strings.Privacy_LocalTitle}" Margin="0,12,0,0" />
+                        <TextBlock Style="{DynamicResource WlCaption}" Text="{x:Static res:Strings.Privacy_LocalBody}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{DynamicResource WlCard}" CornerRadius="12" Padding="16,16" Margin="0,0,12,0">
+                    <StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="#1FEC6C08" HorizontalAlignment="Left">
+                            <Path Style="{DynamicResource WlIcon}" Data="{DynamicResource WlIconSettings}" Stroke="{DynamicResource WlBrand}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Style="{DynamicResource WlCardTitle}" Text="{x:Static res:Strings.Privacy_NoAccountTitle}" Margin="0,12,0,0" />
+                        <TextBlock Style="{DynamicResource WlCaption}" Text="{x:Static res:Strings.Privacy_NoAccountBody}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{DynamicResource WlCard}" CornerRadius="12" Padding="16,16" Margin="0,0,12,0">
+                    <StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="#1FEC6C08" HorizontalAlignment="Left">
+                            <Path Style="{DynamicResource WlIcon}" Data="{DynamicResource WlIconNotes}" Stroke="{DynamicResource WlBrand}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Style="{DynamicResource WlCardTitle}" Text="{x:Static res:Strings.Privacy_PasswordsTitle}" Margin="0,12,0,0" />
+                        <TextBlock Style="{DynamicResource WlCaption}" Text="{x:Static res:Strings.Privacy_PasswordsBody}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                <Button Style="{DynamicResource WlSecondaryButton}" Content="{x:Static res:Strings.Privacy_OpenDataFolder}"
+                        Click="OpenDataFolder_Click" />
+                <Button Style="{DynamicResource WlTextButton}" Margin="8,0,0,0"
+                        Content="{x:Static res:Strings.SETTINGS_OPEN_DIAGNOSTICS}"
+                        Click="OpenDiagnostics_Click" />
+            </StackPanel>
+            <TextBlock Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}"
+                       TextWrapping="Wrap" Margin="0,8,0,0"
+                       Text="{x:Static res:Strings.Privacy_UpdatesNote}" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

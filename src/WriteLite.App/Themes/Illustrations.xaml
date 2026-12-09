@@ -1,0 +1,173 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        Illustrations. Vector, drawn here rather than shipped as bitmaps, so they stay sharp
+        at every scale and use the product's own palette. Colours are literal on purpose:
+        a DrawingImage is frozen, and these are pictures, not themeable chrome.
+
+        WlArtDesk  — a sheet of text with one word underlined in orange, and the pen that
+                     fixes it. Home page.
+        WlArtBook  — an open book with a bookmark and a few sparks. «О программе».
+    -->
+
+    <DrawingImage x:Key="WlArtDesk">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <!-- Bounds, so the picture keeps its proportions when scaled. -->
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H260 V220 H0 Z" />
+
+                <!-- Warm glow behind the page. -->
+                <GeometryDrawing>
+                    <GeometryDrawing.Brush>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#55EC6C08" Offset="0" />
+                            <GradientStop Color="#00EC6C08" Offset="1" />
+                        </RadialGradientBrush>
+                    </GeometryDrawing.Brush>
+                    <GeometryDrawing.Geometry>
+                        <EllipseGeometry Center="130,112" RadiusX="118" RadiusY="102" />
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- The page, tilted a little. -->
+                <DrawingGroup>
+                    <DrawingGroup.Transform>
+                        <RotateTransform Angle="-6" CenterX="122" CenterY="112" />
+                    </DrawingGroup.Transform>
+                    <GeometryDrawing Brush="#1D1C1A">
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#3A3833" Thickness="1.5" />
+                        </GeometryDrawing.Pen>
+                        <GeometryDrawing.Geometry>
+                            <RectangleGeometry Rect="62,30,124,164" RadiusX="12" RadiusY="12" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+
+                    <!-- Lines of text. -->
+                    <GeometryDrawing Geometry="M80,58 H166 M80,76 H150 M80,94 H170 M80,130 H156 M80,148 H138 M80,166 H162">
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#4B4842" Thickness="5" StartLineCap="Round" EndLineCap="Round" />
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+
+                    <!-- The word with the mistake: brighter, and the wavy orange line under it. -->
+                    <GeometryDrawing Geometry="M80,112 H128">
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#D9D4CC" Thickness="5" StartLineCap="Round" EndLineCap="Round" />
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                    <GeometryDrawing Geometry="M80,120 Q83,116 86,120 T92,120 T98,120 T104,120 T110,120 T116,120 T122,120 T128,120">
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#EC6C08" Thickness="2.2" StartLineCap="Round" EndLineCap="Round" LineJoin="Round" />
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                    <GeometryDrawing Geometry="M136,112 H170">
+                        <GeometryDrawing.Pen>
+                            <Pen Brush="#4B4842" Thickness="5" StartLineCap="Round" EndLineCap="Round" />
+                        </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                </DrawingGroup>
+
+                <!-- The pen. -->
+                <DrawingGroup>
+                    <DrawingGroup.Transform>
+                        <RotateTransform Angle="38" CenterX="196" CenterY="120" />
+                    </DrawingGroup.Transform>
+                    <GeometryDrawing Brush="#EC6C08">
+                        <GeometryDrawing.Geometry>
+                            <RectangleGeometry Rect="188,52,16,104" RadiusX="7" RadiusY="7" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#F59A4E">
+                        <GeometryDrawing.Geometry>
+                            <RectangleGeometry Rect="188,52,6,104" RadiusX="3" RadiusY="3" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#2A2825" Geometry="M188,148 H204 V158 H188 Z" />
+                    <GeometryDrawing Brush="#E9E4DC" Geometry="M189,158 L203,158 L196,178 Z" />
+                    <GeometryDrawing Brush="#2A2825" Geometry="M194.4,172 L197.6,172 L196,178 Z" />
+                </DrawingGroup>
+
+                <!-- Sparks. -->
+                <GeometryDrawing Brush="#F5B36B" Geometry="M40,58 L43,66 L51,69 L43,72 L40,80 L37,72 L29,69 L37,66 Z" />
+                <GeometryDrawing Brush="#E9E4DC" Geometry="M222,40 L224,45 L229,47 L224,49 L222,54 L220,49 L215,47 L220,45 Z" />
+                <GeometryDrawing Brush="#7FB28A" Geometry="M32,160 L34,165 L39,167 L34,169 L32,174 L30,169 L25,167 L30,165 Z" />
+                <GeometryDrawing Brush="#55EC6C08" Geometry="M232,178 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="WlArtBook">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H280 V210 H0 Z" />
+
+                <GeometryDrawing>
+                    <GeometryDrawing.Brush>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#50EC6C08" Offset="0" />
+                            <GradientStop Color="#00EC6C08" Offset="1" />
+                        </RadialGradientBrush>
+                    </GeometryDrawing.Brush>
+                    <GeometryDrawing.Geometry>
+                        <EllipseGeometry Center="140,108" RadiusX="130" RadiusY="96" />
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Shadow under the book. -->
+                <GeometryDrawing Brush="#33000000">
+                    <GeometryDrawing.Geometry>
+                        <EllipseGeometry Center="140,176" RadiusX="96" RadiusY="9" />
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+
+                <!-- Left and right pages. -->
+                <GeometryDrawing Brush="#1D1C1A" Geometry="M140,60 C116,46 80,44 52,52 L52,164 C80,156 116,158 140,172 Z">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#3A3833" Thickness="1.5" LineJoin="Round" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#211F1D" Geometry="M140,60 C164,46 200,44 228,52 L228,164 C200,156 164,158 140,172 Z">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#3A3833" Thickness="1.5" LineJoin="Round" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+
+                <!-- Text on the pages. -->
+                <GeometryDrawing Geometry="M68,74 C88,70 108,71 126,77 M68,92 C86,88 104,89 120,94 M68,110 C88,106 108,107 126,113 M68,128 C84,124 100,125 112,129 M154,77 C172,71 192,70 212,74 M160,95 C176,89 194,88 212,92 M154,113 C172,107 192,106 212,110">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#4B4842" Thickness="4" StartLineCap="Round" EndLineCap="Round" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+
+                <!-- A highlighted line. -->
+                <GeometryDrawing Geometry="M154,131 C168,126 182,125 196,127">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#99EC6C08" Thickness="9" StartLineCap="Round" EndLineCap="Round" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Geometry="M154,131 C168,126 182,125 196,127">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#E9E4DC" Thickness="3.5" StartLineCap="Round" EndLineCap="Round" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+
+                <!-- Bookmark ribbon. -->
+                <GeometryDrawing Brush="#EC6C08" Geometry="M196,48 H210 V88 L203,81 L196,88 Z" />
+
+                <!-- Spine. -->
+                <GeometryDrawing Geometry="M140,60 V172">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="#3A3833" Thickness="1.5" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+
+                <!-- Sparks. -->
+                <GeometryDrawing Brush="#F5B36B" Geometry="M46,26 L49,34 L57,37 L49,40 L46,48 L43,40 L35,37 L43,34 Z" />
+                <GeometryDrawing Brush="#E9E4DC" Geometry="M244,30 L246,35 L251,37 L246,39 L244,44 L242,39 L237,37 L242,35 Z" />
+                <GeometryDrawing Brush="#7FB28A" Geometry="M250,150 L252,155 L257,157 L252,159 L250,164 L248,159 L243,157 L248,155 Z" />
+                <GeometryDrawing Brush="#55EC6C08" Geometry="M26,140 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+</ResourceDictionary>

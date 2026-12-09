@@ -1,4 +1,4 @@
-<UserControl x:Class="WriteLite.Views.Pages.DictionaryPage"
+﻿<UserControl x:Class="WriteLite.Views.Pages.DictionaryPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:WriteLite.Controls"
@@ -26,8 +26,8 @@
         </Grid.RowDefinitions>
 
         <!-- ═══ Search header ═══════════════════════════════════════════════ -->
-        <StackPanel Grid.Row="0" Margin="36,30,36,0" MaxWidth="880" HorizontalAlignment="Left">
-            <controls:SectionHeader Index="03"
+        <StackPanel Grid.Row="0" Margin="36,30,36,0" MaxWidth="880">
+            <controls:SectionHeader
                                     Title="{x:Static res:Strings.Nav_Dictionary}"
                                     Description="{x:Static res:Strings.Dict_Description}"
                                     ShowRule="False" />
@@ -104,7 +104,7 @@
 
         <!-- ═══ Article ═════════════════════════════════════════════════════ -->
         <ScrollViewer Grid.Row="1" x:Name="ArticleScroll" Style="{DynamicResource WlScrollViewer}">
-            <Grid Margin="36,0,36,44" MaxWidth="880" HorizontalAlignment="Left">
+            <Grid Margin="36,0,36,44" MaxWidth="880">
 
                 <StackPanel x:Name="Article" Visibility="Collapsed" Margin="0,28,0,0">
                     <TextBlock x:Name="WordText" Style="{DynamicResource WlWordTitle}" Text="—" />
@@ -221,12 +221,20 @@
                 </StackPanel>
 
                 <!-- ── Search history ───────────────────────────────────────── -->
-                <StackPanel x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,28,0,0" MaxWidth="620" HorizontalAlignment="Left">
+                <StackPanel x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,28,0,0" MaxWidth="620" HorizontalAlignment="Stretch">
+                    <!-- Two columns, not two children laid over each other: in a panel sized to
+                         its content the right-aligned button used to land on top of the title. -->
                     <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <TextBlock Style="{DynamicResource WlMonoLabel}"
                                    controls:Type.Tracked="{x:Static res:Strings.Dict_HistoryTitle}"
                                    VerticalAlignment="Center" />
                         <Button x:Name="ClearHistoryButton"
+                                Grid.Column="1"
+                                Margin="16,0,0,0"
                                 Style="{DynamicResource WlTextButton}"
                                 HorizontalAlignment="Right"
                                 Content="{x:Static res:Strings.Dict_HistoryClear}"

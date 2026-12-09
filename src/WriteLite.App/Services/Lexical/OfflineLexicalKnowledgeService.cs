@@ -305,7 +305,7 @@ public sealed class OfflineLexicalKnowledgeService : ILexicalKnowledgeService, I
         if (entry is not null)
         {
             definitions.AddRange(entry.Definitions);
-            synonyms = DistinctFromWord(_ranker.RankSynonyms(entry.Synonyms, request.Word, request.Sentence, pos)
+            synonyms = DistinctFromWord(_ranker.RankSynonyms(Trusted(entry.Synonyms), request.Word, request.Sentence, pos)
                 .Select(s => s with
                 {
                     CanReplace = true,
@@ -569,6 +569,23 @@ public sealed class OfflineLexicalKnowledgeService : ILexicalKnowledgeService, I
     /// «делимый» among the synonyms of its own sense, and inflected like «делима» it became
     /// «делима», twice, each with a «Заменить» button that replaced the word with itself.
     /// </remarks>
+    /// <summary>Relevance the pack gives a synonym the dictionary confirms from both sides.</summary>
+    internal const double ConfirmedRelevance = 0.75;
+
+    /// <summary>
+    /// The synonyms worth showing. The pack keeps every synonym its source lists, across all
+    /// the senses of a word — «день» has «сутки», but also «праздник», «юбилей» and «час» —
+    /// and marks the ones the dictionary confirms from both sides. When there are enough of
+    /// those, the card shows only them; otherwise the rest fill in, up to six.
+    /// </summary>
+    internal static IReadOnlyList<LexicalSuggestion> Trusted(IReadOnlyList<LexicalSuggestion> synonyms)
+    {
+        var confirmed = synonyms.Where(s => s.Relevance >= ConfirmedRelevance).ToList();
+        return confirmed.Count >= 2
+            ? confirmed
+            : synonyms.OrderByDescending(s => s.Relevance).Take(6).ToList();
+    }
+
     internal static LexicalSuggestion[] DistinctFromWord(IEnumerable<LexicalSuggestion> ranked, string word, string? lemma)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { word.Trim() };

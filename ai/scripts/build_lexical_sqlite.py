@@ -220,6 +220,9 @@ def main() -> int:
 
     print("building indexes…", flush=True)
     connection.executescript(INDEXES)
+    print("refining synonyms and antonyms…", flush=True)
+    from refine_sense_links import refine
+    print(json.dumps(refine(connection), ensure_ascii=False), flush=True)
     print("building FTS5 index…", flush=True)
     connection.executescript(FTS)
 

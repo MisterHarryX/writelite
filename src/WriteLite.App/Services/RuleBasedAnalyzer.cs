@@ -17,6 +17,8 @@ public sealed partial class RuleBasedAnalyzer : ITextAnalyzer
     private readonly RussianClauseCommaAnalyzer? _clauseCommas;
     private readonly RussianComparativeAnalyzer? _comparative;
     private readonly RussianNeSpellingAnalyzer? _neSpelling;
+    private readonly RussianNeNiAnalyzer? _neNi;
+    private readonly RussianPredicateDashAnalyzer? _predicateDash;
     private readonly RussianCompoundSpellingAnalyzer? _compound;
 
     public RuleBasedAnalyzer()
@@ -62,6 +64,19 @@ public sealed partial class RuleBasedAnalyzer : ITextAnalyzer
         _comparative = RussianComparativeAnalyzer.TryCreate(formIndex);
         // «не далеко» → «недалеко» needs to know the merged word exists, so it needs the index.
         _neSpelling = RussianNeSpellingAnalyzer.TryCreate(formIndex);
+        // «не» / «ни»: concession, a verb after «ни», «ни разу».
+        _neNi = RussianNeNiAnalyzer.TryCreate(formIndex);
+        // «Мой брат — врач»: two nominative nouns with no verb.
+        _predicateDash = RussianPredicateDashAnalyzer.TryCreate(formIndex);
+        // «Он учиться» → «учится» needs to know the finite form is a word.
+        if (formIndex is not null)
+        {
+            var finiteCheck = new RussianMorphology(formIndex);
+            ReflexiveVerbFormAnalyzer.KnownFinite ??= word => finiteCheck.PartOfSpeech(word.ToLowerInvariant()) == RussianPartOfSpeech.Verb;
+            ReflexiveVerbFormAnalyzer.SingularNominativeNoun ??= word =>
+                finiteCheck.IsNoun(word)
+                && finiteCheck.Nominal(word).Readings.Any(r => r.Case == RuCase.Nom && r.Number == RuNumber.Sing);
+        }
         // Слитно / раздельно / через дефис, decided by whether the other spelling is a word.
         _compound = RussianCompoundSpellingAnalyzer.TryCreate(formIndex);
     }
@@ -140,6 +155,8 @@ public sealed partial class RuleBasedAnalyzer : ITextAnalyzer
         _clauseCommas?.Collect(text, protectedSpans, issues);
         _comparative?.Collect(text, protectedSpans, issues);
         _neSpelling?.Collect(text, protectedSpans, issues);
+        _neNi?.Collect(text, protectedSpans, issues);
+        _predicateDash?.Collect(text, protectedSpans, issues);
         _compound?.Collect(text, protectedSpans, issues);
         _hyphenated.Collect(text, protectedSpans, issues);
         _clauseBoundary.Collect(text, protectedSpans, issues);
@@ -225,6 +242,11 @@ public sealed partial class RuleBasedAnalyzer : ITextAnalyzer
 
     private static void SuppressControversialAndSoftDuplicates(List<TextIssue> issues)
     {
+        // A rule that returned a null finding took the whole analysis down here with a
+        // NullReferenceException (seen in langbench on 8 Dec 2026). A missing finding is
+        // nothing to show, not a reason to lose every other one.
+        issues.RemoveAll(i => i is null);
+
         // A misspelt «-тся/-ться» is one error with one repair. In «Мы должны встретится» the
         // reflexive rule restores the infinitive «встретиться», and the agreement rule — reading
         // the misspelling as a finite verb disagreeing with «мы» — offered «встретимся». Both

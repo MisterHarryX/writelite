@@ -42,7 +42,7 @@ public sealed class ShortcutSettingsSectionTests
     {
         WithPage((page, registry) =>
         {
-            var captions = GestureButtons(page).Select(button => button.Content as string).ToArray();
+            var captions = GestureButtons(page).Select(Caption).ToArray();
 
             foreach (var definition in ShortcutRegistry.Definitions)
             {
@@ -62,7 +62,7 @@ public sealed class ShortcutSettingsSectionTests
                 .Single(button => (string?)button.Tag == ShortcutRegistry.Dismiss);
 
             Assert.IsFalse(escape.IsEnabled);
-            Assert.AreEqual("Escape", escape.Content);
+            Assert.AreEqual("Escape", Caption(escape));
         });
     }
 
@@ -90,11 +90,11 @@ public sealed class ShortcutSettingsSectionTests
 
             Assert.Contains(
                 "Ctrl+G",
-                GestureButtons(page).Select(button => button.Content as string).ToArray()!);
+                GestureButtons(page).Select(Caption).ToArray()!);
 
             Press(page, "Сбросить все сочетания");
 
-            var captions = GestureButtons(page).Select(button => button.Content as string).ToArray();
+            var captions = GestureButtons(page).Select(Caption).ToArray();
             Assert.Contains("Ctrl+F", captions!);
             Assert.DoesNotContain("Ctrl+G", captions!);
             Assert.IsEmpty(registry.Overrides);
@@ -145,6 +145,15 @@ public sealed class ShortcutSettingsSectionTests
 
     private static Button[] GestureButtons(SettingsPage page) =>
         [.. Descendants<Button>(page).Where(button => button.Tag is string)];
+
+    /// <summary>The combination a row shows: its keys, joined the way the registry spells them.</summary>
+    private static string Caption(Button button) => button.Content switch
+    {
+        string text => text,
+        DependencyObject keys => string.Join("+", Descendants<System.Windows.Controls.TextBlock>(keys)
+            .Select(t => t.Text).Where(t => t != "+")),
+        _ => string.Empty,
+    };
 
     private static void Press(SettingsPage page, string content)
     {

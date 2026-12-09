@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,6 +10,12 @@ using DragDropEffects = System.Windows.DragDropEffects;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using SaveFileDialog = Microsoft.Win32.SaveFileDialog;
 using UserControl = System.Windows.Controls.UserControl;
+using Brush = System.Windows.Media.Brush;
+using Brushes = System.Windows.Media.Brushes;
+using Color = System.Windows.Media.Color;
+using SolidColorBrush = System.Windows.Media.SolidColorBrush;
+using Orientation = System.Windows.Controls.Orientation;
+using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace WriteLite.Views.Pages;
 
@@ -38,7 +44,165 @@ public partial class ConverterPage : UserControl
     public ConverterPage()
     {
         InitializeComponent();
+        BuildMatrix();
+        TargetNoteText.Text = Strings.Converter_PickFileFirst;
     }
+
+    /// <summary>
+    /// One row per source format: what it can become. Asked of the converter, never
+    /// written by hand, so the list cannot promise a conversion that does not exist.
+    /// </summary>
+    private void BuildMatrix()
+    {
+        MatrixHost.Children.Clear();
+        foreach (var source in DocumentFormats.Importable)
+        {
+            var targets = DocumentFormats.Exportable
+                .Where(target => target != source && _converter.CanConvert(source, target))
+                .ToArray();
+            if (targets.Length == 0) continue;
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(Badge(source, 40, 22, 10.5));
+            row.Children.Add(new TextBlock
+            {
+                Text = "→",
+                Margin = new Thickness(10, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("WlTextMuted")
+            });
+
+            foreach (var target in targets)
+            {
+                var badge = Badge(target, 36, 20, 9.5);
+                badge.Opacity = 0.85;
+                badge.Margin = new Thickness(0, 0, 5, 0);
+                row.Children.Add(badge);
+            }
+
+            MatrixHost.Children.Add(new Border
+            {
+                Child = row,
+                Padding = new Thickness(12, 10, 12, 10),
+                Margin = new Thickness(0, 0, 10, 10),
+                CornerRadius = new CornerRadius(10),
+                Background = (Brush)FindResource("WlSurface"),
+                BorderBrush = (Brush)FindResource("WlLine"),
+                BorderThickness = new Thickness(1)
+            });
+        }
+    }
+
+    /// <summary>The colour a format is known by, used on its badge everywhere on the page.</summary>
+    private static Brush FormatBrush(DocumentFormat format)
+    {
+        var color = format switch
+        {
+            DocumentFormat.Pdf => Color.FromRgb(0xE0, 0x4F, 0x3A),
+            DocumentFormat.Docx => Color.FromRgb(0x3B, 0x7D, 0xDD),
+            DocumentFormat.Odt => Color.FromRgb(0x1F, 0xA3, 0x9A),
+            _ => Color.FromRgb(0x7D, 0x83, 0x8C)
+        };
+
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static FrameworkElement Badge(DocumentFormat format, double width, double height, double size) => new Border
+    {
+        Width = width,
+        Height = height,
+        CornerRadius = new CornerRadius(5),
+        Background = FormatBrush(format),
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock
+        {
+            Text = DocumentFormats.DisplayName(format),
+            FontSize = size,
+            FontWeight = FontWeights.Bold,
+            Foreground = Brushes.White,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        }
+    };
+
+    private static string Describe(DocumentFormat format) => format switch
+    {
+        DocumentFormat.Pdf => "Для печати и отправки — везде выглядит одинаково",
+        DocumentFormat.Docx => "Для Word: текст и оформление можно править",
+        DocumentFormat.Odt => "Для LibreOffice и OpenOffice",
+        DocumentFormat.Txt => "Только текст, без оформления",
+        _ => string.Empty
+    };
+
+    /// <summary>One card per format the converter can produce; the selected one is lit.</summary>
+    private void RenderTargetTiles()
+    {
+        TargetTiles.Children.Clear();
+        if (TargetBox.Tag is not DocumentFormat[] targets)
+        {
+            return;
+        }
+
+        for (var index = 0; index < targets.Length; index++)
+        {
+            var format = targets[index];
+            var selected = index == TargetBox.SelectedIndex;
+            var position = index;
+
+            var body = new StackPanel();
+            var badge = Badge(format, 52, 26, 11.5);
+            badge.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+            body.Children.Add(badge);
+            body.Children.Add(new TextBlock
+            {
+                Text = Describe(format),
+                Style = (Style)FindResource("WlCaption"),
+                Foreground = (Brush)FindResource(selected ? "WlText" : "WlTextSecondary"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 12, 0, 0)
+            });
+
+            var tile = new Border
+            {
+                Child = body,
+                Width = 180,
+                MinHeight = 104,
+                Padding = new Thickness(14),
+                Margin = new Thickness(0, 0, 12, 12),
+                CornerRadius = new CornerRadius(12),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Background = (Brush)FindResource(selected ? "WlBrandSoft" : "WlSurface"),
+                BorderBrush = (Brush)FindResource(selected ? "WlBrand" : "WlLine"),
+                BorderThickness = new Thickness(selected ? 1.6 : 1),
+                Focusable = true
+            };
+
+            System.Windows.Automation.AutomationProperties.SetName(tile, $"{DocumentFormats.DisplayName(format)}. {Describe(format)}");
+            tile.MouseLeftButtonUp += (_, _) => TargetBox.SelectedIndex = position;
+            tile.KeyDown += (_, args) =>
+            {
+                if (args.Key is System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space)
+                {
+                    args.Handled = true;
+                    TargetBox.SelectedIndex = position;
+                }
+            };
+            TargetTiles.Children.Add(tile);
+        }
+    }
+
+    private void DropZone_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (_inputPath is null)
+        {
+            ChooseInput_Click(sender, e);
+        }
+    }
+
+    private void SetDropHighlight(bool on) =>
+        DropZoneDash.Stroke = (Brush)FindResource(on ? "WlBrand" : "WlLineStrong");
 
     /// <summary>Raised when the user asks to open a converted file in the editor.</summary>
     public event Action<string>? OpenInEditorRequested;
@@ -93,6 +257,16 @@ public partial class ConverterPage : UserControl
         ErrorPanel.Visibility = Visibility.Collapsed;
 
         InputNameText.Text = Path.GetFileName(path);
+        DropEmpty.Visibility = Visibility.Collapsed;
+        DropChosen.Visibility = Visibility.Visible;
+        DropZoneDash.StrokeDashArray = null;
+        DropZoneDash.Stroke = (Brush)FindResource("WlLine");
+        DropZone.Cursor = null;
+        InputBadge.Background = FormatBrush(format);
+        InputBadgeText.Text = DocumentFormats.DisplayName(format);
+        StepTwoDot.Background = (Brush)FindResource("WlBrand");
+        StepTwoText.Foreground = (Brush)FindResource("WlOnBrand");
+        Motion.Reveal(DropChosen, offset: 6);
 
         var info = new FileInfo(path);
         InputDetailText.Text =
@@ -119,11 +293,19 @@ public partial class ConverterPage : UserControl
 
         TargetBox.ItemsSource = targets.Select(DocumentFormats.DisplayName).ToArray();
         TargetBox.Tag = targets;
+        TargetBox.IsEnabled = targets.Length > 0;
+        if (TargetNoteText.Text == Strings.Converter_PickFileFirst)
+        {
+            TargetNoteText.Text = string.Empty;
+        }
 
         if (targets.Length > 0)
         {
             TargetBox.SelectedIndex = 0;
         }
+
+        RenderTargetTiles();
+        Motion.RevealSequence(TargetTiles.Children.OfType<FrameworkElement>(), maxSteps: 4);
     }
 
     private DocumentFormat SelectedTarget
@@ -144,6 +326,12 @@ public partial class ConverterPage : UserControl
     private void Target_Changed(object sender, SelectionChangedEventArgs e)
     {
         var target = SelectedTarget;
+        RenderTargetTiles();
+        StepThreeDot.Background = (Brush)FindResource(target == DocumentFormat.Unknown ? "WlRaised" : "WlBrand");
+        StepThreeText.Foreground = (Brush)FindResource(target == DocumentFormat.Unknown ? "WlTextSecondary" : "WlOnBrand");
+        ConvertButtonText.Text = target == DocumentFormat.Unknown
+            ? Strings.Converter_Convert
+            : $"Преобразовать в {DocumentFormats.DisplayName(target)}";
 
         TargetNoteText.Text = target switch
         {
@@ -412,12 +600,17 @@ public partial class ConverterPage : UserControl
             e.Effects = DragDropEffects.Copy;
         }
 
+        SetDropHighlight(e.Effects == DragDropEffects.Copy);
         e.Handled = true;
     }
+
+    private void Page_DragLeave(object sender, DragEventArgs e) =>
+        SetDropHighlight(false);
 
     private void Page_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
+        SetDropHighlight(false);
 
         if (e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] { Length: > 0 } files)
         {

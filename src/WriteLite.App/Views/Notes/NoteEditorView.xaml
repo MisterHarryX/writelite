@@ -236,36 +236,71 @@
                                  AutomationProperties.Name="{x:Static res:Strings.NoteEdit_TitleAutomation}" />
                     </Grid>
 
-                    <!-- Details: one wrapping row, so a narrow window stacks them instead of clipping. -->
+                    <!--
+                        Properties as a row of pills under the title, the way a modern editor shows
+                        them: what the note is, where it lives, when it is due, its tag, whether it is
+                        done. Each pill is the control itself with its chrome taken off, so a click
+                        edits in place instead of the page reading like a form.
+                    -->
                     <WrapPanel Margin="0,14,0,0">
-                        <ComboBox x:Name="KindBox" Style="{DynamicResource WlComboBox}" Width="140" Margin="0,0,8,8"
-                                  SelectionChanged="Kind_Changed"
-                                  AutomationProperties.Name="{x:Static res:Strings.NoteEditor_KindAutomation}">
-                            <ComboBoxItem Content="{x:Static res:Strings.Notes_KindNote}" />
-                            <ComboBoxItem Content="{x:Static res:Strings.Notes_KindTask}" />
-                            <ComboBoxItem Content="{x:Static res:Strings.Notes_KindChecklist}" />
-                            <ComboBoxItem Content="{x:Static res:Strings.Notes_KindGoal}" />
-                            <ComboBoxItem Content="Событие" />
-                        </ComboBox>
-                        <ComboBox x:Name="ProjectBox" Style="{DynamicResource WlComboBox}" Width="190" Margin="0,0,8,8"
-                                  SelectionChanged="Project_Changed"
-                                  ToolTip="{x:Static res:Strings.NoteEditor_ProjectTooltip}"
-                                  AutomationProperties.Name="{x:Static res:Strings.NoteEditor_ProjectTooltip}" />
-                        <TextBox x:Name="DueBox" TextAlignment="Left" Style="{DynamicResource WlSmallInput}" Width="168" Margin="0,0,8,8"
-                                 Tag="{x:Static res:Strings.NoteEditor_DuePlaceholder}"
-                                 LostFocus="Due_LostFocus"
-                                 TextChanged="Detail_TextChanged"
-                                 AutomationProperties.Name="{x:Static res:Strings.NoteEdit_DueAutomation}" />
-                        <TextBox x:Name="CategoryBox" TextAlignment="Left" Style="{DynamicResource WlSmallInput}" Width="150" Margin="0,0,8,8"
-                                 MaxLength="40"
-                                 Tag="{x:Static res:Strings.NoteEdit_CategoryPlaceholder}"
-                                 TextChanged="Detail_TextChanged"
-                                 AutomationProperties.Name="{x:Static res:Strings.NoteEdit_Category}" />
-                        <CheckBox x:Name="CompletedBox" Style="{DynamicResource WlCheckBox}"
-                                  Content="{x:Static res:Strings.NoteEdit_Completed}"
-                                  VerticalAlignment="Center" Margin="4,0,0,8"
-                                  Click="Completed_Click"
-                                  AutomationProperties.Name="{x:Static res:Strings.NoteEdit_CompletedAutomation}" />
+                        <Border Style="{DynamicResource WlNotePill}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconNotes}" Stroke="{DynamicResource WlTextMuted}"
+                                      VerticalAlignment="Center" Width="13" Height="13" />
+                                <ComboBox x:Name="KindBox" Style="{DynamicResource WlComboBox}" MinWidth="104"
+                                          Background="Transparent" BorderThickness="0" MinHeight="28" Padding="6,0"
+                                          SelectionChanged="Kind_Changed"
+                                          AutomationProperties.Name="{x:Static res:Strings.NoteEditor_KindAutomation}">
+                                    <ComboBoxItem Content="{x:Static res:Strings.Notes_KindNote}" />
+                                    <ComboBoxItem Content="{x:Static res:Strings.Notes_KindTask}" />
+                                    <ComboBoxItem Content="{x:Static res:Strings.Notes_KindChecklist}" />
+                                    <ComboBoxItem Content="{x:Static res:Strings.Notes_KindGoal}" />
+                                    <ComboBoxItem Content="Событие" />
+                                </ComboBox>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{DynamicResource WlNotePill}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconFolder}" Stroke="{DynamicResource WlTextMuted}"
+                                      VerticalAlignment="Center" Width="13" Height="13" />
+                                <ComboBox x:Name="ProjectBox" Style="{DynamicResource WlComboBox}" MinWidth="120"
+                                          Background="Transparent" BorderThickness="0" MinHeight="28" Padding="6,0"
+                                          SelectionChanged="Project_Changed"
+                                          ToolTip="{x:Static res:Strings.NoteEditor_ProjectTooltip}"
+                                          AutomationProperties.Name="{x:Static res:Strings.NoteEditor_ProjectTooltip}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{DynamicResource WlNotePill}" ToolTip="Срок: дд.мм.гггг или дд.мм.гггг чч:мм">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconCalendar}" Stroke="{DynamicResource WlTextMuted}"
+                                      VerticalAlignment="Center" Width="13" Height="13" />
+                                <TextBox x:Name="DueBox" TextAlignment="Left" Style="{DynamicResource WlSmallInput}" Width="150"
+                                         Background="Transparent" BorderThickness="0" FontFamily="{DynamicResource WlFont}" FontSize="13"
+                                         Tag="Без срока"
+                                         LostFocus="Due_LostFocus"
+                                         TextChanged="Detail_TextChanged"
+                                         AutomationProperties.Name="{x:Static res:Strings.NoteEdit_DueAutomation}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{DynamicResource WlNotePill}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="#" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource WlTextMuted}"
+                                           VerticalAlignment="Center" Margin="1,0,0,1" />
+                                <TextBox x:Name="CategoryBox" TextAlignment="Left" Style="{DynamicResource WlSmallInput}" Width="110"
+                                         Background="Transparent" BorderThickness="0" FontFamily="{DynamicResource WlFont}" FontSize="13"
+                                         MaxLength="40"
+                                         Tag="метка"
+                                         TextChanged="Detail_TextChanged"
+                                         AutomationProperties.Name="{x:Static res:Strings.NoteEdit_Category}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{DynamicResource WlNotePill}">
+                            <CheckBox x:Name="CompletedBox" Style="{DynamicResource WlCheckBox}"
+                                      Content="{x:Static res:Strings.NoteEdit_Completed}"
+                                      VerticalAlignment="Center" Margin="2,0,4,0"
+                                      Click="Completed_Click"
+                                      AutomationProperties.Name="{x:Static res:Strings.NoteEdit_CompletedAutomation}" />
+                        </Border>
                     </WrapPanel>
 
                     <!-- ── Checklist / goal steps ─────────────────────────────── -->
@@ -281,20 +316,31 @@
                                        HorizontalAlignment="Right"
                                        VerticalAlignment="Center" />
                         </Grid>
+                        <!-- How far along: fills as items are ticked. -->
+                        <Grid x:Name="ChecklistBar" Height="4" Margin="0,8,0,0" Visibility="Collapsed" SizeChanged="ChecklistBar_SizeChanged">
+                            <Border CornerRadius="2" Background="{DynamicResource WlLine}" />
+                            <Border x:Name="ChecklistBarFill" CornerRadius="2" Background="{DynamicResource WlBrand}"
+                                    HorizontalAlignment="Left" Width="0" />
+                        </Grid>
                         <StackPanel x:Name="ItemsPanel" Margin="0,10,0,0" />
+                        <!-- The add row reads as the next item: a hollow box and a line to type on.
+                             Enter adds it and leaves the caret on a fresh row. -->
                         <Grid Margin="0,2,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBox x:Name="NewItemBox" Width="Auto" TextAlignment="Left" HorizontalAlignment="Stretch" Grid.Column="0"
-                                     Style="{DynamicResource WlSmallInput}"
-                                     Tag="{x:Static res:Strings.NoteEdit_NewItemPlaceholder}"
+                            <Border Width="18" Height="18" CornerRadius="9" Margin="1,0,11,0" VerticalAlignment="Center"
+                                    BorderBrush="{DynamicResource WlLineStrong}" BorderThickness="1.2">
+                                <Path Data="M4.5,9 L13.5,9 M9,4.5 L9,13.5" Stroke="{DynamicResource WlTextMuted}" StrokeThickness="1.2"
+                                      Margin="-1.2" />
+                            </Border>
+                            <TextBox x:Name="NewItemBox" Grid.Column="1" TextAlignment="Left" HorizontalAlignment="Stretch"
+                                     Style="{DynamicResource WlSmallInput}" Width="Auto"
+                                     Background="Transparent" BorderThickness="0" FontFamily="{DynamicResource WlFont}" FontSize="14.5"
+                                     Tag="Добавить пункт — Enter"
                                      KeyDown="NewItem_KeyDown"
                                      AutomationProperties.Name="{x:Static res:Strings.NoteEdit_NewItemAutomation}" />
-                            <Button Grid.Column="1" Style="{DynamicResource WlSecondaryButton}"
-                                    Content="{x:Static res:Strings.Words_AddButton}" Margin="8,0,0,0"
-                                    Click="AddItem_Click" />
                         </Grid>
                     </StackPanel>
 

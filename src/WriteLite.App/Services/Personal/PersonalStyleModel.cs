@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace WriteLite.Services.Personal;
 
@@ -384,13 +384,26 @@ public sealed partial class PersonalStyleModel
     /// least two letters, the word must have been written at least twice, and it must hold a
     /// clear share of the candidates — more so the less has been typed.</para>
     /// </remarks>
-    public WordPrediction? Predict(string textBeforeCaret)
+    public WordPrediction? Predict(string textBeforeCaret) => Predict(textBeforeCaret, null);
+
+    /// <param name="meaning">
+    /// Optional: how well each candidate continues the text before the word, by a language model.
+    /// When given, it chooses <em>which</em> of this user's plausible words is shown; whether a
+    /// suggestion is shown at all is still decided by the user's own statistics, so the number of
+    /// suggestions does not change — only how often they are right.
+    /// </param>
+    public WordPrediction? Predict(string textBeforeCaret, Func<string, IReadOnlyList<string>, double[]?>? meaning)
     {
         if (string.IsNullOrEmpty(textBeforeCaret) || Words.Count == 0) return null;
 
         // The sentence fragment the caret is in.
         var boundary = textBeforeCaret.LastIndexOfAny(['.', '!', '?', '…', '\n', '\r']);
         var fragment = boundary >= 0 ? textBeforeCaret[(boundary + 1)..] : textBeforeCaret;
+
+        // Right after «.» or a line break the fragment is empty: a new sentence with
+        // nothing typed yet, so there is nothing to predict. (Reading fragment[^1] here
+        // was the IndexOutOfRangeException behind every "field-prediction-failed".)
+        if (fragment.Length == 0) return null;
 
         var tokens = TokenRegex().Matches(fragment);
         string prefix;
@@ -441,6 +454,7 @@ public sealed partial class PersonalStyleModel
 
         string? best = null;
         double bestScore = 0, sum = 0;
+        var scored = new List<(string Word, double Score)>();
         foreach (var candidate in candidates)
         {
             if (!Words.TryGetValue(candidate, out var entry)) continue;
@@ -452,6 +466,7 @@ public sealed partial class PersonalStyleModel
             var score = (0.55 * pTri) + (0.30 * pBi) + (0.15 * pUni);
             if (score <= 0) continue;
 
+            scored.Add((candidate, score));
             sum += score;
             if (score > bestScore || (score == bestScore && string.CompareOrdinal(candidate, best) < 0))
             {
@@ -475,9 +490,57 @@ public sealed partial class PersonalStyleModel
         };
         if (!accepted) return null;
 
+        if (meaning is not null)
+        {
+            best = Rerank(best, bestScore, scored, textBeforeCaret[..^prefix.Length], prefix, meaning);
+            bestEntry = Words[best];
+        }
+
         var word = ApplyCasing(DisplayForm(best, bestEntry), prefix) + PhraseAfter(best);
         var completion = word[prefix.Length..];
         return new WordPrediction(word, completion, Math.Round(confidence, 3), prefix.Length == 0);
+    }
+
+    /// <summary>Weight of the user's own statistics against the language model's reading.</summary>
+    internal static double PersonalWeight = 1.0;
+
+    /// <summary>
+    /// Of this user's plausible words — those scoring at least a quarter of the best — the one
+    /// the language model finds most natural after the text, weighted by the user's own odds.
+    /// «Мы обсудили все вопр|» → «вопросы» rather than the more often written «вопрос».
+    /// </summary>
+    private string Rerank(
+        string best,
+        double bestScore,
+        List<(string Word, double Score)> scored,
+        string context,
+        string prefix,
+        Func<string, IReadOnlyList<string>, double[]?> meaning)
+    {
+        var plausible = scored
+            .Where(s => s.Score >= bestScore * 0.25)
+            .OrderByDescending(s => s.Score)
+            .Take(6)
+            .ToList();
+        if (plausible.Count < 2) return best;
+
+        var shaped = plausible.Select(s => ApplyCasing(DisplayForm(s.Word, Words[s.Word]), prefix)).ToList();
+        var model = meaning(context, shaped);
+        if (model is null || model.Length != plausible.Count) return best;
+
+        var chosen = best;
+        var top = double.NegativeInfinity;
+        for (var i = 0; i < plausible.Count; i++)
+        {
+            var combined = model[i] + PersonalWeight * Math.Log(plausible[i].Score);
+            if (combined > top)
+            {
+                top = combined;
+                chosen = plausible[i].Word;
+            }
+        }
+
+        return chosen;
     }
 
     /// <summary>Words the user nearly always writes next, added to a prediction as a phrase.</summary>

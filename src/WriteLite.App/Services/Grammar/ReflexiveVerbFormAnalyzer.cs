@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using WriteLite.Models;
 
 namespace WriteLite.Services.Grammar;
@@ -132,10 +132,56 @@ public static partial class ReflexiveVerbFormAnalyzer
 
         // «Он должен» and «нужно» govern an infinitive; so does another infinitive
         // («решил остановиться»). Both readings are the same relation.
-        return ModalLeft.Contains(previous)
-               || previous.EndsWith("ть", StringComparison.OrdinalIgnoreCase)
-               || previous.EndsWith("чь", StringComparison.OrdinalIgnoreCase);
+        // Another infinitive governs one only when it is a phase or modal verb
+        // («начать учиться», «перестать бояться»). Any «-ть» word used to count, so
+        // «Суть заключается», «деятельность стремится» and the inverted «ждать приходится»
+        // were all "corrected" to «-ться» (ru_clean_wiki_v1, Dec 2026).
+        if (ModalLeft.Contains(previous) || InfinitiveGovernors.Contains(previous))
+        {
+            return true;
+        }
+
+        // «Ему трудно сосредоточиться», «пора собираться». A predicative of state governs an
+        // infinitive — but «трудно», «легко» are also manner adverbs («он легко учится» is
+        // right), so those count only with a dative experiencer just before them. «можно»,
+        // «нельзя», «пора», «лень» are never manner adverbs and need nothing else.
+        if (StrictPredicatives.Contains(previous)) return true;
+        if (!StatePredicatives.Contains(previous)) return false;
+
+        var before = cursor;
+        while (before >= 0 && char.IsWhiteSpace(text[before])) before--;
+        if (before < 0 || !char.IsLetter(text[before])) return false;
+        var wordEnd = before + 1;
+        while (before >= 0 && char.IsLetter(text[before])) before--;
+        return DativeExperiencers.Contains(text[(before + 1)..wordEnd]);
     }
+
+    private static readonly HashSet<string> InfinitiveGovernors = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "начать", "начинать", "перестать", "переставать", "стать", "продолжать", "продолжить",
+        "попробовать", "пробовать", "попытаться", "пытаться", "уметь", "суметь", "хотеть",
+        "захотеть", "мочь", "смочь", "бросить", "бросать", "научиться", "учиться", "решить",
+        "решать", "успеть", "забыть", "любить", "полюбить", "привыкнуть", "прекратить",
+        "прекращать", "стараться", "постараться", "собираться", "собраться", "мечтать",
+        "надеяться", "бояться", "отказаться", "согласиться", "обещать", "пообещать",
+    };
+
+    private static readonly HashSet<string> StrictPredicatives = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "можно", "нельзя", "пора", "лень", "невозможно", "незачем", "некогда",
+    };
+
+    private static readonly HashSet<string> StatePredicatives = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "трудно", "легко", "сложно", "тяжело", "просто", "непросто", "нетрудно", "приятно",
+        "интересно", "удобно", "неудобно", "страшно", "стыдно", "полезно", "вредно", "опасно",
+        "важно", "скучно", "весело", "грустно", "жаль", "хорошо", "плохо",
+    };
+
+    private static readonly HashSet<string> DativeExperiencers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "мне", "тебе", "ему", "ей", "нам", "вам", "им", "всем", "каждому", "себе",
+    };
 
     private static void CollectInfinitiveWrittenAsFinite(
         string text,
@@ -145,9 +191,20 @@ public static partial class ReflexiveVerbFormAnalyzer
         foreach (Match m in ReflexiveInfinitiveRegex().Matches(text))
         {
             var word = m.Value;
+            var bySubject = false;
             if (!FiniteMap.TryGetValue(word, out var finite))
             {
-                continue;
+                // «Он учиться в школе»: a third-person pronoun directly before the form is its
+                // subject, so the predicate is finite. Dropping the soft sign gives that form for
+                // every second-conjugation verb (учиться → учится); a verb whose finite form
+                // differs more (меняться → меняется) is left to the map above.
+                if (!(PronounSubjectBefore(text, m.Index) && KnownFinite is { } known && known(word[..^4] + "тся")))
+                {
+                    continue;
+                }
+
+                finite = word[..^4] + "тся";
+                bySubject = true;
             }
 
             if (ProtectedTextSpans.Overlaps(m.Index, m.Length, protectedSpans))
@@ -160,7 +217,9 @@ public static partial class ReflexiveVerbFormAnalyzer
                 continue; // «может становиться», «должен ставиться», «нужно остановиться»
             }
 
-            if (!HasFinitePredicateContext(text, m.Index))
+            // A subject found right before the verb is stronger evidence than this window, which
+            // wants a content word of three letters or more and so never accepted «он».
+            if (!bySubject && !HasFinitePredicateContext(text, m.Index))
             {
                 continue;
             }
@@ -181,6 +240,45 @@ public static partial class ReflexiveVerbFormAnalyzer
                 RuleId: "ru.grammar.reflexive-finite",
                 LinguisticCategory: LinguisticIssueCategory.EndingError));
         }
+    }
+
+    /// <summary>
+    /// Whether a word is a finite verb form; set by the shell from the form index. Without it the
+    /// pronoun rule does nothing.
+    /// </summary>
+    public static Func<string, bool>? KnownFinite { get; set; }
+
+    private static readonly HashSet<string> ThirdPersonSubjects = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "он", "она", "оно", "кто", "никто", "каждый", "всякий",
+    };
+
+    /// <summary>The token right before is «он», «она», «оно», «кто» and the clause holds no modal.</summary>
+    /// <summary>Whether a word is a singular noun that can be nominative; set with <see cref="KnownFinite"/>.</summary>
+    public static Func<string, bool>? SingularNominativeNoun { get; set; }
+
+    private static bool PronounSubjectBefore(string text, int verbIndex)
+    {
+        var left = TokenizeLeft(text[..verbIndex], 1);
+        if (left.Count == 0) return false;
+
+        // «он / она / кто учиться», or a noun opening the sentence: «Ребёнок учиться писать».
+        var subject = ThirdPersonSubjects.Contains(left[0]);
+        if (!subject && SingularNominativeNoun is { } noun && noun(left[0]))
+        {
+            var wordStart = text.LastIndexOf(left[0], verbIndex, StringComparison.Ordinal);
+            subject = wordStart >= 0 && RussianTokens.IsSentenceStart(text, wordStart);
+        }
+
+        if (!subject) return false;
+
+        // «Он учиться не хочет»: a modal later in the clause governs the infinitive.
+        // After the word itself: «учиться» is on the governor list and would block its own fix.
+        var wordEnd = verbIndex;
+        while (wordEnd < text.Length && char.IsLetter(text[wordEnd])) wordEnd++;
+        var end = text.IndexOfAny([',', '.', '!', '?', ';', ':', '\n'], wordEnd);
+        var rest = end < 0 ? text[wordEnd..] : text[wordEnd..end];
+        return !RussianTokens.LettersTokenRegex().Matches(rest).Any(t => ModalLeft.Contains(t.Value) || InfinitiveGovernors.Contains(t.Value));
     }
 
     private static string BuildMessage(string infinitiveForm)

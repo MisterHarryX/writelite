@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -7,6 +7,8 @@ using WriteLite.Resources;
 using WriteLite.Services;
 using WriteLite.Services.LanguageEngine;
 using WriteLite.Services.Lexical;
+using WriteLite.Services.Rules;
+using WriteLite.Services.Settings;
 using WriteLite.Services.Spelling;
 using Button = System.Windows.Controls.Button;
 using CheckBox = System.Windows.Controls.CheckBox;
@@ -17,31 +19,24 @@ using WpfOpenFileDialog = Microsoft.Win32.OpenFileDialog;
 
 namespace WriteLite.Views.Pages;
 
-/// <summary>Grouping key for the word list — first letter, everything unreadable folds into "#".</summary>
-internal sealed class FirstLetterConverter : IValueConverter
+/// <summary>One chip in «Слова»: a word from the dictionary, or one the user chose to skip.</summary>
+public sealed record DictionaryWordEntry(string Word, bool Skipped)
 {
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-    {
-        if (value is not string { Length: > 0 } word)
-        {
-            return "#";
-        }
+    public string Badge => Skipped ? "пропуск" : string.Empty;
 
-        var first = char.ToUpper(word[0], CultureInfo.CurrentCulture);
-        return char.IsLetter(first) ? first.ToString() : "#";
-    }
-
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
-        throw new NotSupportedException();
+    public string Tooltip => Skipped
+        ? "Вы нажали «Пропустить» в карточке: это слово не проверяется."
+        : "В вашем словаре: не подчёркивается и подсказывается при наборе.";
 }
 
 /// <summary>
-/// Custom words, ignored words and ignored rules.
+/// «Мой словарь»: the words WriteLite should take as written, and the checks it runs.
 /// </summary>
 /// <remarks>
-/// Replaces the old split between the dictionary page's word list and a separate
-/// exceptions page: all three lists answer the same question — "what should
-/// WriteLite leave alone?" — so they belong on one screen.
+/// December 2026 rework. There were four tabs — my words, ignored words, ignored rules,
+/// dictionaries — and the rules tab was a list of «WL-…» ids that only grew when a card's
+/// «hide» was pressed. Now: one word list (dictionary and skipped words together, as chips),
+/// one list of every check WriteLite has with a switch each, and the user's dictionaries.
 /// </remarks>
 public partial class WordManagerPage : UserControl
 {
@@ -49,7 +44,9 @@ public partial class WordManagerPage : UserControl
     private readonly LexicalPackCatalogService _packs = LexicalPackCatalogService.CreateDefault();
     private UserDictionaryService? _dictionary;
     private WriteLiteIgnoreService? _ignore;
-    private List<string> _all = [];
+    private WriteLiteAppSettings? _settings;
+    private List<DictionaryWordEntry> _all = [];
+    private bool _buildingChecks;
 
     public WordManagerPage()
     {
@@ -64,19 +61,20 @@ public partial class WordManagerPage : UserControl
 
     public event Action<string>? NavigationRequested;
 
+    /// <summary>Raised when a check is switched on or off.</summary>
+    public event Action<WriteLiteAppSettings>? SettingsChanged;
+
     private enum Tab
     {
-        CustomWords,
-        IgnoredWords,
-        IgnoredRules,
+        Words,
+        Checks,
         Dictionaries
     }
 
     private Tab Current =>
-        TabIgnoredWords.IsChecked == true ? Tab.IgnoredWords :
-        TabIgnoredRules.IsChecked == true ? Tab.IgnoredRules :
+        TabRules.IsChecked == true ? Tab.Checks :
         TabDictionaries.IsChecked == true ? Tab.Dictionaries :
-        Tab.CustomWords;
+        Tab.Words;
 
     public void Bind(UserDictionaryService dictionary, WriteLiteIgnoreService ignore)
     {
@@ -85,55 +83,51 @@ public partial class WordManagerPage : UserControl
         Reload();
     }
 
-    public void Reload()
+    /// <summary>Opens the «Проверки» tab — Settings links here.</summary>
+    public void ShowChecks() => TabRules.IsChecked = true;
+
+    public void BindSettings(WriteLiteAppSettings settings)
     {
-        if (Current == Tab.Dictionaries)
-        {
-            ReloadDictionaries();
-            return;
-        }
-
-        _all = Current switch
-        {
-            Tab.IgnoredWords => (_ignore?.GetIgnoredWords() ?? []).ToList(),
-            // Never surface raw third-party rule ids; only neutral WriteLite ones.
-            Tab.IgnoredRules => (_ignore?.GetIgnoredRules() ?? [])
-                .Select(rule => rule.StartsWith("WL-", StringComparison.Ordinal) ? rule : "WL-CUSTOM")
-                .ToList(),
-            _ => (_dictionary?.Snapshot() ?? []).ToList()
-        };
-
-        _all = _all.OrderBy(word => word, StringComparer.CurrentCultureIgnoreCase).ToList();
-        ApplyFilter();
-        Controls.Type.SetTracked(_countText, Plural(_all.Count).ToUpperInvariant());
+        _settings = settings;
+        if (Current == Tab.Checks) BuildChecks();
     }
 
-    /// <summary>«1 слово», «23 слова», «5 слов» — and the rule-list equivalent.</summary>
-    private string Plural(int count) => Current == Tab.IgnoredRules
-        ? RussianPlural.Rules(count)
-        : RussianPlural.Words(count);
+    public void Reload()
+    {
+        switch (Current)
+        {
+            case Tab.Dictionaries:
+                ReloadDictionaries();
+                return;
+            case Tab.Checks:
+                BuildChecks();
+                return;
+        }
+
+        var words = (_dictionary?.Snapshot() ?? []).Select(word => new DictionaryWordEntry(word, Skipped: false));
+        var skipped = (_ignore?.GetIgnoredWords() ?? []).Select(word => new DictionaryWordEntry(word, Skipped: true));
+        _all = words.Concat(skipped)
+            .GroupBy(chip => chip.Word, StringComparer.CurrentCultureIgnoreCase)
+            .Select(group => group.First())
+            .OrderBy(chip => chip.Word, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        ApplyFilter();
+        Controls.Type.SetTracked(_countText, RussianPlural.Words(_all.Count).ToUpperInvariant());
+    }
 
     private void ApplyFilter()
     {
         var query = SearchBox.Text?.Trim() ?? string.Empty;
         var view = string.IsNullOrEmpty(query)
             ? _all
-            : _all.Where(word => word.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+            : _all.Where(chip => chip.Word.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
 
-        // Letter headings only help an alphabetical word list, not a short rule list.
-        if (Current == Tab.IgnoredRules)
-        {
-            WordsList.ItemsSource = view;
-        }
-        else
-        {
-            var grouped = new ListCollectionView(view);
-            grouped.GroupDescriptions.Add(new PropertyGroupDescription(null, new FirstLetterConverter()));
-            WordsList.ItemsSource = grouped;
-        }
+        WordsChips.ItemsSource = view;
 
         var empty = view.Count == 0;
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ClearButton.Visibility = _all.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (!empty)
         {
             return;
@@ -146,50 +140,179 @@ public partial class WordManagerPage : UserControl
             return;
         }
 
-        (EmptyTitle.Text, EmptyHint.Text) = Current switch
-        {
-            Tab.IgnoredWords => (Strings.Words_EmptyIgnoredWordsTitle,
-                Strings.Words_EmptyIgnoredWordsHint),
-            Tab.IgnoredRules => (Strings.Words_EmptyIgnoredRulesTitle,
-                Strings.Words_EmptyIgnoredRulesHint),
-            _ => (Strings.Words_EmptyDictionaryTitle,
-                Strings.Words_EmptyListHint)
-        };
+        EmptyTitle.Text = Strings.Words_EmptyDictionaryTitle;
+        EmptyHint.Text = Strings.Words_EmptyListHint;
     }
 
     private void Tab_Checked(object sender, RoutedEventArgs e)
     {
-        if (WordsList is null)
+        if (WordsView is null)
         {
             return;
         }
 
-        var dictionaries = Current == Tab.Dictionaries;
-
-        WordToolbar.Visibility = dictionaries ? Visibility.Collapsed : Visibility.Visible;
-        DictionaryToolbar.Visibility = dictionaries ? Visibility.Visible : Visibility.Collapsed;
-        WordsList.Visibility = dictionaries ? Visibility.Collapsed : Visibility.Visible;
-        DictionariesList.Visibility = dictionaries ? Visibility.Visible : Visibility.Collapsed;
-        ClearButton.Visibility = dictionaries ? Visibility.Collapsed : Visibility.Visible;
-
-        // Only the custom dictionary accepts new entries; the other two lists are
-        // populated by the user's decisions in the correction panel.
-        var canAdd = Current == Tab.CustomWords;
-        WordInput.IsEnabled = canAdd;
-        AddButton.IsEnabled = canAdd;
-        WordInput.Tag = canAdd
-            ? Strings.Words_NewWordPlaceholder
-            : Strings.Words_NewWordDisabledPlaceholder;
-
-        FooterHint.Text = Current switch
-        {
-            Tab.IgnoredRules => Strings.Words_FooterIgnoredRules,
-            Tab.IgnoredWords => Strings.Words_FooterIgnoredWords,
-            Tab.Dictionaries => Strings.Words_FooterDictionaries,
-            _ => Strings.Words_FooterCustomWords
-        };
-
+        WordsView.Visibility = Current == Tab.Words ? Visibility.Visible : Visibility.Collapsed;
+        RulesView.Visibility = Current == Tab.Checks ? Visibility.Visible : Visibility.Collapsed;
+        DictionariesView.Visibility = Current == Tab.Dictionaries ? Visibility.Visible : Visibility.Collapsed;
         Reload();
+    }
+
+    // ── Проверки ─────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Every kind of remark, grouped, each with a switch; above them, the single checks the
+    /// user hid from a card, by name.
+    /// </summary>
+    private void BuildChecks()
+    {
+        _buildingChecks = true;
+        try
+        {
+            BuildHiddenRules();
+            BuildIssueKinds();
+            ShowAdaptation();
+        }
+        finally
+        {
+            _buildingChecks = false;
+        }
+    }
+
+    private void BuildIssueKinds()
+    {
+        IssueKindList.Children.Clear();
+        var disabled = _settings?.DisabledIssueKinds ?? [];
+        var off = 0;
+
+        string? group = null;
+        foreach (var kind in IssueKindCatalog.All)
+        {
+            if (!string.Equals(group, kind.Group, StringComparison.Ordinal))
+            {
+                group = kind.Group;
+                var caption = new System.Windows.Controls.TextBlock
+                {
+                    Text = group.ToUpperInvariant(),
+                    Margin = new Thickness(0, IssueKindList.Children.Count == 0 ? 18 : 26, 0, 4),
+                };
+                caption.SetResourceReference(StyleProperty, "WlSectionLabel");
+                IssueKindList.Children.Add(caption);
+            }
+
+            var on = !disabled.Contains(kind.Id);
+            if (!on) off++;
+
+            var toggle = new CheckBox
+            {
+                IsChecked = on,
+                Tag = kind.Id,
+                IsEnabled = _settings is not null,
+            };
+            toggle.SetResourceReference(StyleProperty, "WlToggleSwitch");
+            System.Windows.Automation.AutomationProperties.SetName(toggle, kind.Title);
+            toggle.Checked += IssueKind_Changed;
+            toggle.Unchecked += IssueKind_Changed;
+
+            IssueKindList.Children.Add(new WriteLite.Controls.SettingRow
+            {
+                Label = kind.Title,
+                Description = kind.Description,
+                Control = toggle,
+            });
+        }
+
+        Controls.Type.SetTracked(_countText, (off == 0 ? "ВСЕ ПРОВЕРКИ ВКЛЮЧЕНЫ" : $"ВЫКЛЮЧЕНО: {off}"));
+    }
+
+    private void IssueKind_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_buildingChecks || _settings is null || sender is not CheckBox { Tag: string id } toggle) return;
+
+        _settings.DisabledIssueKinds.RemoveAll(k => string.Equals(k, id, StringComparison.Ordinal));
+        if (toggle.IsChecked != true)
+        {
+            _settings.DisabledIssueKinds.Add(id);
+        }
+
+        SettingsChanged?.Invoke(_settings);
+        var off = _settings.DisabledIssueKinds.Count(k => IssueKindCatalog.Find(k) is not null);
+        Controls.Type.SetTracked(_countText, (off == 0 ? "ВСЕ ПРОВЕРКИ ВКЛЮЧЕНЫ" : $"ВЫКЛЮЧЕНО: {off}"));
+    }
+
+    /// <summary>Single checks hidden with «Не показывать» on a card, named in words.</summary>
+    private void BuildHiddenRules()
+    {
+        HiddenRulesList.Children.Clear();
+        var rules = _ignore?.GetIgnoredRules() ?? [];
+        HiddenRulesSection.Visibility = rules.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        foreach (var rule in rules)
+        {
+            var restore = new Button { Content = Strings.Words_Restore, Tag = rule };
+            restore.SetResourceReference(StyleProperty, "WlSecondaryButton");
+            restore.Click += RestoreRule_Click;
+
+            HiddenRulesList.Children.Add(new WriteLite.Controls.SettingRow
+            {
+                Label = RuleName(rule),
+                Description = Strings.Words_HiddenRuleDescription,
+                Control = restore,
+            });
+        }
+    }
+
+    internal static string RuleName(string ruleId)
+    {
+        var entry = RuleReference.Default.Find(ruleId);
+        if (entry is not null && !string.IsNullOrWhiteSpace(entry.Title)) return entry.Title;
+
+        var kind = IssueKindCatalog.All.FirstOrDefault(k => k.RulePrefixes.Any(p =>
+            p.EndsWith('*') ? ruleId.StartsWith(p[..^1], StringComparison.OrdinalIgnoreCase)
+                            : string.Equals(p, ruleId, StringComparison.OrdinalIgnoreCase)));
+        return kind?.Title ?? Strings.Words_UnnamedRule;
+    }
+
+    private void RestoreRule_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string rule } || _ignore is null) return;
+        _ignore.UnignoreRule(rule);
+        BuildChecks();
+        ExceptionsChanged?.Invoke();
+    }
+
+    private void ShowAdaptation()
+    {
+        var feedback = WriteLite.Services.Personal.IssueFeedbackService.Current;
+        if (feedback is null)
+        {
+            AdaptationSummary.Text = Strings.Words_AdaptationNone;
+            ResetAdaptationButton.IsEnabled = false;
+            return;
+        }
+
+        var lines = new List<string>();
+        foreach (var (kindId, stats) in feedback.All)
+        {
+            if (IssueKindCatalog.Find(kindId) is not { } kind) continue;
+            if (WriteLite.Services.Personal.IssueFeedbackService.IsOffered(stats))
+            {
+                lines.Add($"• «{kind.Title}» — вы пропустили {stats.Ignored} раз; карточка предложит скрыть такие.");
+            }
+        }
+
+        if (!feedback.ContinuationsWanted)
+        {
+            lines.Add("• Подсказки продолжения фразы в других программах приостановлены — вы их не принимали.");
+        }
+
+        AdaptationSummary.Text = lines.Count == 0 ? Strings.Words_AdaptationNone : string.Join(Environment.NewLine, lines);
+        ResetAdaptationButton.IsEnabled = feedback.All.Count > 0;
+    }
+
+    private void ResetAdaptation_Click(object sender, RoutedEventArgs e)
+    {
+        WriteLite.Services.Personal.IssueFeedbackService.Current?.Reset();
+        ShowAdaptation();
     }
 
     // ── Мои словари ──────────────────────────────────────────────────────────
@@ -223,14 +346,7 @@ public partial class WordManagerPage : UserControl
         DictionariesList.ItemsSource = rows;
         Controls.Type.SetTracked(_countText, RussianPlural.Dictionaries(rows.Length).ToUpperInvariant());
 
-        var empty = rows.Length == 0;
-        EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        EmptyAction.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        if (empty)
-        {
-            EmptyTitle.Text = Strings.Words_EmptyDictionariesTitle;
-            EmptyHint.Text = Strings.Words_EmptyDictionariesHint;
-        }
+        DictionariesEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void AddDictionary_Click(object sender, RoutedEventArgs e)
@@ -252,16 +368,12 @@ public partial class WordManagerPage : UserControl
         {
             var imported = await _packs.ImportAsync(dialog.FileName);
             ReloadDictionaries();
-            MessageBox.Show(
-                string.Format(Strings.Words_DictionaryAdded, imported.Name),
-                Strings.Words_DictionariesDialogTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+            Notice.Show(this, string.Format(Strings.Words_DictionaryAdded, imported.Name), NoticeKind.Success);
         }
         catch (Exception exception)
         {
             CompatibilityLogger.Technical("user-dictionary-import-failed", exception);
-            MessageBox.Show(
-                Strings.Words_DictionaryAddFailed,
-                Strings.Words_DictionariesDialogTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Notice.Show(this, Strings.Words_DictionaryAddFailed, NoticeKind.Warning);
         }
     }
 
@@ -298,9 +410,7 @@ public partial class WordManagerPage : UserControl
             return;
         }
 
-        if (MessageBox.Show(
-                string.Format(Strings.Words_RemoveDictionaryConfirm, row.Name),
-                Strings.Words_DictionariesDialogTitle, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (!Notice.Confirm(this, Strings.Words_DictionariesDialogTitle, string.Format(Strings.Words_RemoveDictionaryConfirm, row.Name)))
         {
             return;
         }
@@ -314,7 +424,7 @@ public partial class WordManagerPage : UserControl
         catch (Exception exception)
         {
             CompatibilityLogger.Technical("user-dictionary-remove-failed", exception);
-            MessageBox.Show(Strings.Words_DictionaryRemoveFailed, Strings.Words_DictionariesDialogTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+            Notice.Show(this, Strings.Words_DictionaryRemoveFailed, NoticeKind.Warning);
         }
     }
 
@@ -348,7 +458,7 @@ public partial class WordManagerPage : UserControl
 
     private void Add_Click(object sender, RoutedEventArgs e)
     {
-        if (_dictionary is null || Current != Tab.CustomWords)
+        if (_dictionary is null)
         {
             return;
         }
@@ -356,7 +466,7 @@ public partial class WordManagerPage : UserControl
         var word = (WordInput.Text ?? string.Empty).Trim();
         if (word.Length < 1 || word.Length > 64 || word.Any(char.IsControl))
         {
-            MessageBox.Show(Strings.Words_InvalidWordMessage, Strings.Nav_WordsManager, MessageBoxButton.OK);
+            Notice.Show(this, Strings.Words_InvalidWordMessage, NoticeKind.Warning);
             return;
         }
 
@@ -375,51 +485,22 @@ public partial class WordManagerPage : UserControl
 
     private void RemoveEntry_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { CommandParameter: string entry })
+        if (sender is not Button { CommandParameter: DictionaryWordEntry chip })
         {
             return;
         }
 
-        switch (Current)
+        if (chip.Skipped)
         {
-            case Tab.CustomWords:
-                _dictionary?.Remove(entry);
-                Reload();
-                DictionaryChanged?.Invoke();
-                break;
-
-            case Tab.IgnoredWords:
-                _ignore?.UnignoreWord(entry);
-                Reload();
-                ExceptionsChanged?.Invoke();
-                break;
-
-            case Tab.IgnoredRules:
-                RemoveRule(entry);
-                Reload();
-                ExceptionsChanged?.Invoke();
-                break;
+            _ignore?.UnignoreWord(chip.Word);
+            Reload();
+            ExceptionsChanged?.Invoke();
         }
-    }
-
-    /// <summary>
-    /// Rule ids are displayed normalised, so an exact match is tried first and a
-    /// masked "WL-CUSTOM" row falls back to the first non-WriteLite id.
-    /// </summary>
-    private void RemoveRule(string displayed)
-    {
-        if (_ignore is null)
+        else
         {
-            return;
-        }
-
-        var rules = _ignore.GetIgnoredRules();
-        var match = rules.FirstOrDefault(rule => string.Equals(rule, displayed, StringComparison.Ordinal))
-                    ?? rules.FirstOrDefault(rule => !rule.StartsWith("WL-", StringComparison.Ordinal));
-
-        if (match is not null)
-        {
-            _ignore.UnignoreRule(match);
+            _dictionary?.Remove(chip.Word);
+            Reload();
+            DictionaryChanged?.Invoke();
         }
     }
 
@@ -430,31 +511,19 @@ public partial class WordManagerPage : UserControl
             return;
         }
 
-        var question = Current switch
-        {
-            Tab.IgnoredWords => Strings.Words_ClearExceptionsConfirm,
-            Tab.IgnoredRules => Strings.Words_ClearExceptionsConfirm,
-            _ => Strings.Words_ClearDictionaryConfirm
-        };
-
-        if (MessageBox.Show(question, Strings.Nav_WordsManager, MessageBoxButton.YesNo, MessageBoxImage.Question)
-            != MessageBoxResult.Yes)
+        if (!Notice.Confirm(this, Strings.Nav_WordsManager, Strings.Words_ClearDictionaryConfirm, "Очистить"))
         {
             return;
         }
 
-        if (Current == Tab.CustomWords)
+        _dictionary?.Clear();
+        foreach (var chip in _all.Where(chip => chip.Skipped))
         {
-            _dictionary?.Clear();
-            Reload();
-            DictionaryChanged?.Invoke();
-            return;
+            _ignore?.UnignoreWord(chip.Word);
         }
 
-        // ClearPersistent wipes both ignored words and ignored rules; the confirmation
-        // above says so rather than pretending the tabs are cleared independently.
-        _ignore?.ClearPersistent();
         Reload();
+        DictionaryChanged?.Invoke();
         ExceptionsChanged?.Invoke();
     }
 

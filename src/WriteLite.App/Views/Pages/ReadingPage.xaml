@@ -15,107 +15,130 @@
         <Grid x:Name="LibraryView">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Margin="36,32,36,0">
-                <TextBlock Style="{DynamicResource WlMonoLabel}"
-                           controls:Type.Tracked="{x:Static res:Strings.Reading_TrackedLabel}"
-                           Foreground="{DynamicResource WlBrand}" />
+            <!-- Header: title on the left, search and «Добавить книгу» on the right. -->
+            <Grid Grid.Row="0" Margin="36,30,36,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-                <Grid Margin="0,14,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Style="{DynamicResource WlMonoLabel}"
+                               controls:Type.Tracked="{x:Static res:Strings.Reading_TrackedLabel}"
+                               Foreground="{DynamicResource WlBrand}" />
+                    <TextBlock Style="{DynamicResource WlPageTitle}" Text="Библиотека" Margin="0,12,0,0"
+                               FontFamily="Georgia, Palatino Linotype, Times New Roman" />
+                    <TextBlock x:Name="LibrarySubtitle" Style="{DynamicResource WlPageSubtitle}"
+                               Text="{x:Static res:Strings.Reading_ProjectsSubtitle}"
+                               MaxWidth="620" HorizontalAlignment="Left" Margin="0,6,0,0" />
+                </StackPanel>
 
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Style="{DynamicResource WlPageTitle}" Text="{x:Static res:Strings.Reading_ProjectsTitle}" />
-                        <TextBlock Style="{DynamicResource WlPageSubtitle}"
-                                   Text="{x:Static res:Strings.Reading_ProjectsSubtitle}"
-                                   MaxWidth="620"
-                                   HorizontalAlignment="Left"
-                                   Margin="0,6,0,0" />
-                    </StackPanel>
-
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="20,0,0,4">
+                    <Grid Width="260" VerticalAlignment="Center">
+                        <TextBox x:Name="LibrarySearchBox" Style="{DynamicResource WlSearchInput}"
+                                 Tag="Найти книгу или автора"
+                                 TextChanged="LibrarySearch_TextChanged"
+                                 KeyDown="LibrarySearch_KeyDown"
+                                 AutomationProperties.Name="Поиск по библиотеке" />
+                    </Grid>
                     <Button x:Name="OpenBookButton"
-                            Grid.Column="1"
                             Style="{DynamicResource WlPrimaryButton}"
-                            VerticalAlignment="Top"
-                            Margin="20,2,0,0"
+                            Margin="10,0,0,0"
                             Click="OpenBook_Click"
-                            AutomationProperties.Name="{x:Static res:Strings.Reading_OpenBook}">
+                            AutomationProperties.Name="Добавить книгу">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{DynamicResource WlIconSm}"
                                   Data="{DynamicResource WlIconOpenDocument}"
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   VerticalAlignment="Center" />
-                            <TextBlock Text="{x:Static res:Strings.Reading_OpenBook}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Добавить книгу" Margin="8,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                </Grid>
-            </StackPanel>
+                </StackPanel>
+            </Grid>
 
-            <ScrollViewer x:Name="LibraryScroll" Grid.Row="1" Style="{DynamicResource WlScrollViewer}"
-                          Margin="0,10,0,0" Padding="36,0,24,24">
+            <!-- Folders: «Все книги», «Рекомендации», the reader's own, and «+ Папка».
+                 A book dragged onto a folder is filed there. -->
+            <Grid Grid.Row="1" Margin="36,22,36,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="FolderStrip" Orientation="Horizontal" />
+                </ScrollViewer>
+                <Border Grid.ColumnSpan="2" Height="1" VerticalAlignment="Bottom" Background="{DynamicResource WlLine}" />
+            </Grid>
+
+            <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" Style="{DynamicResource WlScrollViewer}"
+                          Margin="0,0,0,0" Padding="36,0,24,28">
                 <StackPanel>
                     <!-- ── Continue ───────────────────────────────────────── -->
-                    <StackPanel x:Name="ContinueSection" Visibility="Collapsed">
-                        <controls:SectionHeader Index="01" Title="{x:Static res:Strings.Reading_Continue}" Margin="0,22,0,0" />
+                    <Border x:Name="ContinueSection" Visibility="Collapsed" Margin="0,22,0,0"
+                            MaxWidth="820" HorizontalAlignment="Left"
+                            CornerRadius="14" Padding="18" Cursor="Hand"
+                            Background="{DynamicResource WlSurface}"
+                            BorderBrush="{DynamicResource WlLine}" BorderThickness="1"
+                            MouseLeftButtonUp="Continue_Click">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                        <Border x:Name="ContinueCard"
-                                Style="{DynamicResource WlReadingCard}"
-                                Margin="0,16,0,0"
-                                MaxWidth="760"
-                                HorizontalAlignment="Left"
-                                Cursor="Hand"
-                                MouseLeftButtonUp="Continue_Click">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
+                            <Border x:Name="ContinueCoverHost" Width="74" Height="110" CornerRadius="3" ClipToBounds="True" />
 
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock x:Name="ContinueTitle" Style="{DynamicResource WlSectionTitle}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="ContinueDetails" Style="{DynamicResource WlCaption}"
-                                               Margin="0,7,0,0" />
-                                    <Grid Margin="0,14,0,0" MaxWidth="420" HorizontalAlignment="Left" Width="420">
-                                        <Border Style="{DynamicResource WlProgressTrack}" />
-                                        <Border x:Name="ContinueProgress" Style="{DynamicResource WlProgressFill}" Width="0" />
-                                    </Grid>
-                                </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="18,2,18,0" VerticalAlignment="Center">
+                                <TextBlock Style="{DynamicResource WlMonoLabel}" Foreground="{DynamicResource WlBrand}"
+                                           controls:Type.Tracked="{x:Static res:Strings.Reading_Continue}" />
+                                <TextBlock x:Name="ContinueTitle" Style="{DynamicResource WlSectionTitle}" Margin="0,8,0,0"
+                                           FontFamily="Georgia, Palatino Linotype, Times New Roman" FontSize="20"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="ContinueDetails" Style="{DynamicResource WlCaption}" Margin="0,5,0,0" />
+                                <Grid Margin="0,14,0,0" Width="380" HorizontalAlignment="Left">
+                                    <Border Style="{DynamicResource WlProgressTrack}" />
+                                    <Border x:Name="ContinueProgress" Style="{DynamicResource WlProgressFill}" Width="0" />
+                                </Grid>
+                            </StackPanel>
 
-                                <TextBlock Grid.Column="1"
-                                           Style="{DynamicResource WlMonoLabel}"
-                                           controls:Type.Tracked="{x:Static res:Strings.Reading_ContinueTracked}"
-                                           Foreground="{DynamicResource WlBrand}"
-                                           VerticalAlignment="Center"
-                                           Margin="20,0,0,0" />
-                            </Grid>
-                        </Border>
-                    </StackPanel>
+                            <Button x:Name="ContinueButton" Grid.Column="2" Style="{DynamicResource WlSecondaryButton}"
+                                    VerticalAlignment="Center" Click="ContinueButton_Click"
+                                    Content="Читать дальше  →" />
 
-                    <!-- ── Library ────────────────────────────────────────── -->
-                    <controls:SectionHeader x:Name="LibraryHeader" Index="02" Title="{x:Static res:Strings.Reading_LibraryTitle}" Margin="0,40,0,0" />
+                            <!-- Kept for the shell, which names the card when it offers to continue. -->
+                            <Border x:Name="ContinueCard" Visibility="Collapsed" />
+                        </Grid>
+                    </Border>
 
-                    <WrapPanel x:Name="ProjectsPanel" Margin="0,16,0,0" />
+                    <!-- ── Shelf ──────────────────────────────────────────── -->
+                    <Grid Margin="0,26,0,0">
+                        <TextBlock x:Name="ShelfTitle" Style="{DynamicResource WlSectionTitle}"
+                                   FontFamily="Georgia, Palatino Linotype, Times New Roman" FontSize="19" />
+                        <TextBlock x:Name="ShelfCount" Style="{DynamicResource WlMonoLabel}" Foreground="{DynamicResource WlTextMuted}"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
 
-                    <StackPanel x:Name="EmptyState" MaxWidth="540" HorizontalAlignment="Left" Margin="0,18,0,0">
-                        <TextBlock Style="{DynamicResource WlSectionTitle}" Text="{x:Static res:Strings.Reading_EmptyNoBooksTitle}" />
-                        <TextBlock Style="{DynamicResource WlSecondary}"
+                    <WrapPanel x:Name="ProjectsPanel" Margin="0,18,0,0" />
+
+                    <StackPanel x:Name="EmptyState" MaxWidth="540" HorizontalAlignment="Left" Margin="0,18,0,0" Visibility="Collapsed">
+                        <TextBlock x:Name="EmptyTitle" Style="{DynamicResource WlSectionTitle}" Text="{x:Static res:Strings.Reading_EmptyNoBooksTitle}" />
+                        <TextBlock x:Name="EmptyHint" Style="{DynamicResource WlSecondary}"
                                    Text="{x:Static res:Strings.Reading_EmptyNoBooksHint}"
-                                   Margin="0,8,0,0" />
+                                   Margin="0,8,0,0" TextWrapping="Wrap" />
                         <TextBlock Style="{DynamicResource WlCaption}"
                                    Text="{x:Static res:Strings.Reading_EmptyNoBooksPrivacy}"
-                                   Margin="0,12,0,0" />
+                                   Margin="0,12,0,0" TextWrapping="Wrap" />
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
 
-            <Border Grid.Row="2"
+            <Border Grid.Row="3"
                     Background="{DynamicResource WlBg}"
                     BorderBrush="{DynamicResource WlLine}"
                     BorderThickness="0,1,0,0"

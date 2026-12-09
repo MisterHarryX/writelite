@@ -146,3 +146,31 @@ Licensed under Creative Commons Attribution-ShareAlike 4.0 International.
 The WriteLite distribution includes a transformed lexical pack with Russian
 lemmas, inflections, and translations. Changes are distributed under the same
 license. The source revision is recorded in resources/lexical/sources.manifest.json.
+
+
+rubert-tiny2 (paronym and word-prediction scorer)
+Copyright (c) David Dale (cointegrated)
+https://huggingface.co/cointegrated/rubert-tiny2
+Licensed under the MIT License. Shipped converted to ONNX (int8) in
+models/writelite-paronym/.
+
+OPUS-MT translation models (ru-en, en-ru)
+Copyright (c) Language Technology Research Group at the University of Helsinki
+https://github.com/Helsinki-NLP/Opus-MT
+Licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+Shipped converted to ONNX in models/writelite-translate/.
+
+ONNX Runtime
+Copyright (c) Microsoft Corporation
+https://github.com/microsoft/onnxruntime
+Licensed under the MIT License.
+
+Russian classics in the reading library («Рекомендации»)
+Texts of works by A. S. Pushkin, M. Yu. Lermontov, A. S. Griboedov, N. V. Gogol,
+I. S. Turgenev, I. A. Goncharov, A. N. Ostrovsky, L. N. Tolstoy, F. M. Dostoevsky,
+M. E. Saltykov-Shchedrin, N. S. Leskov, A. P. Chekhov, I. A. Bunin, A. I. Kuprin,
+N. M. Karamzin and M. Gorky. These works are in the public domain (Civil Code of
+the Russian Federation, art. 1281-1282). Texts were taken from the Moshkov Library,
+section "Classics" (http://az.lib.ru) and converted to WriteLite's book format;
+editors' commentaries of the source editions are not included. Conversion
+scripts: ai/scripts/classics/.

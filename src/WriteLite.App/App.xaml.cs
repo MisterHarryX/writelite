@@ -131,8 +131,8 @@ public partial class App : System.Windows.Application
         if (string.IsNullOrWhiteSpace(_settings.LocalAiProfile)
             || _settings.LocalAiProfile.Equals("Auto", StringComparison.OrdinalIgnoreCase))
         {
-            // Prefer Standard so live Qwen is not stuck on Lite-only path.
-            _settings.LocalAiProfile = "Standard";
+            // The strongest profile is the default (schema 5); "Auto" resolves to it too.
+            _settings.LocalAiProfile = "Quality";
         }
 
         // Built from the persisted overrides, so the editor, the shell and Windows itself
@@ -208,6 +208,7 @@ public partial class App : System.Windows.Application
             word => dictionary.Contains(word) || spellChecker.CheckWord(word, SpellingLanguage.Russian).IsKnown);
         _personalStyle.ApplySettings(_settings);
         _personalStyle.UseGeneralVocabulary = true;
+        _personalStyle.LanguageModel = () => WriteLite.AI.Local.MaskedLanguageScorer.Shared;
         if (spellChecker.RussianFormIndex is { } predictionIndex)
         {
             _personalStyle.ContextFit = new WriteLite.Services.Grammar.RussianContextFit(
@@ -346,6 +347,9 @@ public partial class App : System.Windows.Application
         _inlineOverlay.Enabled = _settings.ShowInlineUnderlines;
         WriteLite.Views.CorrectionPopupWindow.TeachingMode = _settings.TeachingMode;
         _mainWindow = new MainWindow();
+        // The startup window needs the shortcut registry too; without it the settings page
+        // listed no shortcuts at all (only a window opened later from the tray got it).
+        _mainWindow.BindShortcuts(_shortcuts);
         _mainWindow.SetMinimizeToTray(_settings.MinimizeToTrayOnClose);
         _mainWindow.SetMonitorActive(true);
         _mainWindow.SetEngineStatus(ResolveEngineStatusText());
@@ -353,26 +357,6 @@ public partial class App : System.Windows.Application
 
         _tray = new TrayIconService(
             openMainWindow: OpenMainWindow,
-            pauseChanged: paused =>
-            {
-                if (_monitor is null) return;
-
-                _monitorPaused = paused;
-                _mainWindow?.SetMonitorActive(!paused);
-
-                if (paused)
-                {
-                    CompatibilityLogger.State("application-paused");
-                    _monitor.Stop();
-                    _bubble?.Hide();
-                    _suggestions?.Hide();
-                }
-                else
-                {
-                    CompatibilityLogger.State("application-resumed");
-                    _monitor.Start();
-                }
-            },
             exitRequested: RequestShutdown);
 
         _corrections = new CorrectionUiCoordinator(
@@ -543,6 +527,25 @@ public partial class App : System.Windows.Application
     }
 
 
+    /// <summary>
+    /// Hands over to the downloaded installer: a helper waits for this process to end, runs it
+    /// silently and starts WriteLite again; this process then shuts down normally, saving state.
+    /// </summary>
+    private void OnUpdateInstallRequested(string installerPath)
+    {
+        try
+        {
+            var executable = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "WriteLite.exe");
+            WriteLite.Services.Updates.UpdateService.LaunchInstallerAndRestart(installerPath, Environment.ProcessId, executable);
+            RequestShutdown();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            CompatibilityLogger.Technical("update-apply-failed", exception);
+            WriteLite.Views.Notice.Show(null, "Не удалось запустить установку обновления: " + exception.Message, WriteLite.Views.NoticeKind.Warning);
+        }
+    }
+
     private void RequestShutdown()
     {
         if (Interlocked.Exchange(ref _shutdownRequested, 1) != 0)
@@ -592,7 +595,7 @@ public partial class App : System.Windows.Application
         // uses, and the lexical packs the dictionary page reads. Nothing new is
         // started, and nothing here can reach the network.
         var editorAi = _localAiProvider is null ? null : new TextRewriteService(_localAiProvider.Backend);
-        InitializeFieldActions(editorAi);
+        InitializeFieldActions(editorAi, _fastAnalyzer);
 
         // The editor checks with the same stack the field monitor uses: rules and spelling
         // over the shared form index, the language engine, the user dictionary and ignore
@@ -640,6 +643,7 @@ public partial class App : System.Windows.Application
 
         _mainWindow.SettingsChanged += OnSettingsChanged;
         _mainWindow.ShortcutsChanged += OnShortcutsChanged;
+        _mainWindow.UpdateInstallRequested += OnUpdateInstallRequested;
         _mainWindow.DictionaryChanged += () => _ = _monitor?.RefreshOnceAfterSuppressionAsync();
         _mainWindow.ExceptionsChanged += () => _ = _monitor?.RefreshOnceAfterSuppressionAsync();
 

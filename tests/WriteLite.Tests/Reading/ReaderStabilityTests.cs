@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -490,8 +490,11 @@ public sealed class ReaderStabilityTests
 
                 Assert.IsTrue(Canvas(view).Selection.IsEmpty, "Precondition: the live selection is gone.");
 
+                // «Выделить» acts directly now, in the current colour — the menu style has
+                // no submenus, so the old «Выделить ▸ colour» never opened at all.
                 var highlight = Item(menu, "Выделить");
-                Click(highlight.Items.OfType<MenuItem>().First());
+                Assert.IsFalse(highlight.HasItems, "«Выделить» is an action, not a submenu that cannot open");
+                Click(highlight);
 
                 Assert.AreEqual(1, view.Project!.Highlights.Count,
                     "The action must run against the selection captured when the menu opened.");

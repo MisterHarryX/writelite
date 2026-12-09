@@ -47,7 +47,7 @@
   <data name="Nav_Converter" xml:space="preserve"><value>Конвертер</value></data>
   <data name="Nav_Converter_Tooltip" xml:space="preserve"><value>Преобразование документов между форматами</value></data>
   <data name="Nav_Dictionary" xml:space="preserve"><value>Словарь</value></data>
-  <data name="Nav_WordsManager" xml:space="preserve"><value>Менеджер слов</value></data>
+  <data name="Nav_WordsManager" xml:space="preserve"><value>Мой словарь</value></data>
   <data name="Nav_LocalAi" xml:space="preserve"><value>WriteAI</value></data>
   <data name="Nav_LocalAi_Tooltip" xml:space="preserve"><value>Локальный движок и модель</value></data>
   <data name="Nav_Compatibility" xml:space="preserve"><value>Совместимость</value></data>
@@ -200,7 +200,8 @@
   <data name="Converter_OpenInEditor" xml:space="preserve"><value>Открыть в редакторе</value></data>
   <data name="Converter_ConvertAgain" xml:space="preserve"><value>Преобразовать ещё</value></data>
   <data name="Converter_WhatIsConverted" xml:space="preserve"><value>ЧТО ПЕРЕНОСИТСЯ</value></data>
-  <data name="Converter_ConversionMatrixNote" xml:space="preserve"><value>Таблица поддерживаемых преобразований документов</value></data>
+  <data name="Converter_ConversionMatrixNote" xml:space="preserve"><value>Текст, заголовки, жирный и курсив, таблицы. Картинки переносятся подписью, сложная вёрстка PDF упрощается.</value></data>
+  <data name="Converter_PickFileFirst" xml:space="preserve"><value>Сначала выберите исходный файл</value></data>
   <data name="Converter_ChooseInputTitle" xml:space="preserve"><value>Выбрать исходный файл</value></data>
   <data name="Converter_UnsupportedFormat" xml:space="preserve"><value>Формат файла не поддерживается</value></data>
   <data name="Converter_TargetHintTxt" xml:space="preserve"><value>Обычный текст без форматирования</value></data>
@@ -443,6 +444,33 @@
   <data name="SETTINGS_AI_ENDPOINT_DESC" xml:space="preserve"><value>Локальный адрес, по которому работает WriteAI.</value></data>
   <data name="SETTINGS_AI_ENDPOINT_AP_NAME" xml:space="preserve"><value>Адрес сервера WriteAI</value></data>
   <data name="SETTINGS_AI_PROBE" xml:space="preserve"><value>Проверить подключение</value></data>
+  <data name="Shortcut_ClickHint" xml:space="preserve"><value>Щёлкните и нажмите новое сочетание</value></data>
+  <data name="Shortcut_None" xml:space="preserve"><value>не задано</value></data>
+  <data name="SETTINGS_SECTION_UPDATES" xml:space="preserve"><value>Обновления</value></data>
+  <data name="SETTINGS_SECTION_UPDATES_DESC" xml:space="preserve"><value>Новая версия ставится поверх текущей — без переустановки, ваши слова и настройки сохраняются.</value></data>
+  <data name="Update_NotChecked" xml:space="preserve"><value>Нажмите «Проверить обновления», чтобы узнать, есть ли новая версия.</value></data>
+  <data name="Update_Check" xml:space="preserve"><value>Проверить обновления</value></data>
+  <data name="Update_Checking" xml:space="preserve"><value>Проверяю…</value></data>
+  <data name="Update_Install" xml:space="preserve"><value>Обновить и перезапустить</value></data>
+  <data name="Update_Current" xml:space="preserve"><value>WriteLite {0}</value></data>
+  <data name="Update_UpToDate" xml:space="preserve"><value>У вас последняя версия.</value></data>
+  <data name="Update_Available" xml:space="preserve"><value>Доступна версия {0}{1}.</value></data>
+  <data name="Update_Downloading" xml:space="preserve"><value>Скачиваю обновление… {0:P0}</value></data>
+  <data name="Update_Restarting" xml:space="preserve"><value>Устанавливаю. WriteLite закроется и сразу запустится снова.</value></data>
+  <data name="Privacy_Lead" xml:space="preserve"><value>Что WriteLite делает с вашим текстом — коротко.</value></data>
+  <data name="Privacy_LocalTitle" xml:space="preserve"><value>Текст остаётся у вас</value></data>
+  <data name="Privacy_LocalBody" xml:space="preserve"><value>Проверка, подсказки и WriteAI работают на этом компьютере. Текст никуда не отправляется.</value></data>
+  <data name="Privacy_NoAccountTitle" xml:space="preserve"><value>Без регистрации</value></data>
+  <data name="Privacy_NoAccountBody" xml:space="preserve"><value>Ни аккаунта, ни рекламы, ни сбора статистики.</value></data>
+  <data name="Privacy_PasswordsTitle" xml:space="preserve"><value>Пароли не читаются</value></data>
+  <data name="Privacy_PasswordsBody" xml:space="preserve"><value>Поля паролей и закрытые для правки поля WriteLite пропускает целиком.</value></data>
+  <data name="Privacy_OpenDataFolder" xml:space="preserve"><value>Открыть папку с моими данными</value></data>
+  <data name="Privacy_UpdatesNote" xml:space="preserve"><value>В интернет WriteLite обращается только по кнопке «Проверить обновления» — чтобы узнать номер новой версии.</value></data>
+  <data name="SETTINGS_OPEN_CHECKS" xml:space="preserve"><value>Выбрать, какие ошибки показывать</value></data>
+  <data name="SETTINGS_OPEN_CHECKS_DESC" xml:space="preserve"><value>Список всех проверок с переключателями — в разделе «Мой словарь».</value></data>
+  <data name="SETTINGS_OPEN_ENGINE" xml:space="preserve"><value>Состояние движка</value></data>
+  <data name="SETTINGS_OPEN_DIAGNOSTICS" xml:space="preserve"><value>Открыть диагностику</value></data>
+  <data name="SETTINGS_OPEN_DIAGNOSTICS_DESC" xml:space="preserve"><value>Журналы, активное поле и состояние движка — пригодится, если что-то работает не так.</value></data>
   <data name="SETTINGS_SECTION_SHORTCUTS" xml:space="preserve"><value>Сочетания клавиш</value></data>
   <data name="SETTINGS_SECTION_SHORTCUTS_DESC" xml:space="preserve"><value>Щёлкните по сочетанию и нажмите новые клавиши. Escape — отмена.</value></data>
   <data name="SETTINGS_SHORTCUTS_RESET" xml:space="preserve"><value>Сбросить все сочетания</value></data>
@@ -459,12 +487,21 @@
   <data name="Word_NotInDictionaries" xml:space="preserve"><value>Слова нет в установленных словарях.</value></data>
   <data name="Word_TranslationsEnglish" xml:space="preserve"><value>ПЕРЕВОД НА АНГЛИЙСКИЙ</value></data>
   <data name="Word_TranslationsRussian" xml:space="preserve"><value>ПЕРЕВОД НА РУССКИЙ</value></data>
-  <data name="Words_HeaderDescription" xml:space="preserve"><value>Слова, которые WriteLite не подчёркивает, и правила, которые он не показывает.</value></data>
-  <data name="Words_TabCustomWords" xml:space="preserve"><value>Мои слова</value></data>
+  <data name="Words_HeaderDescription" xml:space="preserve"><value>Слова, которые WriteLite принимает как написанные, и проверки, которые вы хотите видеть.</value></data>
+  <data name="Words_TabCustomWords" xml:space="preserve"><value>Слова</value></data>
+  <data name="Words_TabChecks" xml:space="preserve"><value>Проверки</value></data>
+  <data name="Words_ChecksIntro" xml:space="preserve"><value>Выключите то, что вам не нужно. Остальная проверка продолжит работать — и в редакторе, и в других программах.</value></data>
+  <data name="Words_HiddenFromCards" xml:space="preserve"><value>СКРЫТЫ ВАМИ ИЗ КАРТОЧКИ</value></data>
+  <data name="Words_HiddenRuleDescription" xml:space="preserve"><value>Вы нажали «Не показывать» на карточке исправления.</value></data>
+  <data name="Words_Restore" xml:space="preserve"><value>Вернуть</value></data>
+  <data name="Words_UnnamedRule" xml:space="preserve"><value>Отдельная проверка</value></data>
+  <data name="Words_Adaptation" xml:space="preserve"><value>WRITELITE УЧИТСЯ У ВАС</value></data>
+  <data name="Words_AdaptationNone" xml:space="preserve"><value>Все замечания показываются как обычно. Если вы раз за разом пропускаете какой-то тип, карточка предложит его скрыть.</value></data>
+  <data name="Words_ResetAdaptation" xml:space="preserve"><value>Сбросить обучение</value></data>
   <data name="Words_TabIgnoredWords" xml:space="preserve"><value>Игнорируемые слова</value></data>
   <data name="Words_TabIgnoredRules" xml:space="preserve"><value>Игнорируемые правила</value></data>
-  <data name="Words_TabDictionaries" xml:space="preserve"><value>Мои словари</value></data>
-  <data name="Words_NewWordPlaceholder" xml:space="preserve"><value>Добавьте слово, которое не нужно подчёркивать</value></data>
+  <data name="Words_TabDictionaries" xml:space="preserve"><value>Словари</value></data>
+  <data name="Words_NewWordPlaceholder" xml:space="preserve"><value>Новое слово: имя, термин, сокращение…</value></data>
   <data name="Words_NewWordDisabledPlaceholder" xml:space="preserve"><value>Список пополняется из панели замечаний</value></data>
   <data name="Words_NewWordAutomation" xml:space="preserve"><value>Новое слово</value></data>
   <data name="Words_AddButton" xml:space="preserve"><value>Добавить</value></data>
@@ -480,7 +517,7 @@
   <data name="Words_RemoveDictionaryTooltip" xml:space="preserve"><value>Удалить словарь</value></data>
   <data name="Words_EmptyListTitle" xml:space="preserve"><value>Список пуст</value></data>
   <data name="Words_EmptyListHint" xml:space="preserve"><value>Добавьте имена, термины и сокращения, которые не нужно подчёркивать.</value></data>
-  <data name="Words_ClearListButton" xml:space="preserve"><value>Очистить список</value></data>
+  <data name="Words_ClearListButton" xml:space="preserve"><value>Очистить словарь</value></data>
   <data name="Words_OpenDictionaryButton" xml:space="preserve"><value>Открыть словарь</value></data>
   <data name="Words_FooterHint" xml:space="preserve"><value>Временные "Игнорировать" из панели действуют до изменения текста и здесь не хранятся.</value></data>
   <data name="Words_EmptyNotFoundTitle" xml:space="preserve"><value>Ничего не найдено</value></data>
@@ -540,7 +577,31 @@
   <data name="Annot_WindowTitle" xml:space="preserve"><value>Пометка</value></data>
   <data name="App_EngineFallbackStatus" xml:space="preserve"><value>Используется базовая проверка WriteLite</value></data>
   <data name="App_Exit" xml:space="preserve"><value>Выйти</value></data>
-  <data name="App_OpenFromTray" xml:space="preserve"><value>Открыть WriteLite</value></data>
+  <data name="Home_ChipOn" xml:space="preserve"><value>Проверка включена · всё на вашем компьютере</value></data>
+  <data name="Home_ChipPaused" xml:space="preserve"><value>Проверка на паузе</value></data>
+  <data name="Home_GreetingMorning" xml:space="preserve"><value>Доброе утро</value></data>
+  <data name="Home_GreetingDay" xml:space="preserve"><value>Добрый день</value></data>
+  <data name="Home_GreetingEvening" xml:space="preserve"><value>Добрый вечер</value></data>
+  <data name="Home_GreetingNight" xml:space="preserve"><value>Доброй ночи</value></data>
+  <data name="Home_Welcome" xml:space="preserve"><value>Пишите где угодно — WriteLite тихо подскажет, где ошибка, и объяснит правило.</value></data>
+  <data name="Home_StartWriting" xml:space="preserve"><value>Начать писать</value></data>
+  <data name="Home_ContinueReading" xml:space="preserve"><value>Продолжить чтение</value></data>
+  <data name="Home_QuickStart" xml:space="preserve"><value>С ЧЕГО НАЧНЁМ</value></data>
+  <data name="Home_TileEditor" xml:space="preserve"><value>Новый текст или документ Word, PDF</value></data>
+  <data name="Home_TileNotes" xml:space="preserve"><value>Мысли, задачи и списки</value></data>
+  <data name="Home_TileReading" xml:space="preserve"><value>Книги с пометками и закладками</value></data>
+  <data name="Home_TileDictionary" xml:space="preserve"><value>Значение, формы и синонимы слова</value></data>
+  <data name="Home_TileTranslator" xml:space="preserve"><value>Русский ⇄ английский без интернета</value></data>
+  <data name="Home_TileRules" xml:space="preserve"><value>Правила с примерами и ваши частые ошибки</value></data>
+  <data name="Home_RuleOfDay" xml:space="preserve"><value>ПРАВИЛО ДНЯ</value></data>
+  <data name="Home_RuleMore" xml:space="preserve"><value>Подробнее в справочнике →</value></data>
+  <data name="Home_Progress" xml:space="preserve"><value>ВАШИ УСПЕХИ</value></data>
+  <data name="Home_FixedLabel" xml:space="preserve"><value>ошибок исправлено</value></data>
+  <data name="Home_WordsKnown" xml:space="preserve"><value>WriteLite знает {0} ваших слов</value></data>
+  <data name="Home_WordsNone" xml:space="preserve"><value>Пишите — WriteLite запомнит ваши слова</value></data>
+  <data name="Home_TopMistake" xml:space="preserve"><value>Чаще всего: {0}</value></data>
+  <data name="Home_TopMistakeNone" xml:space="preserve"><value>Частых ошибок пока нет</value></data>
+  <data name="App_OpenFromTray" xml:space="preserve"><value>Открыть</value></data>
   <data name="App_PauseCheck" xml:space="preserve"><value>Приостановить проверку</value></data>
   <data name="App_PopupLoadFailed" xml:space="preserve"><value>Не удалось загрузить словарные данные.</value></data>
   <data name="App_ReplaceFailedCopied" xml:space="preserve"><value>Не удалось безопасно заменить слово. Вариант скопирован в буфер обмена.</value></data>
@@ -766,11 +827,9 @@
 «Грамотный текст — там, где вы печатаете.»
 
 Проверка выполняется локально на этом компьютере. WriteLite использует сторонние компоненты с открытым исходным кодом — сведения в файле THIRD_PARTY_NOTICES.</value></data>
-  <data name="Main_CompatBody" xml:space="preserve"><value>WriteLite работает в активных редактируемых полях Windows, которые предоставляют совместимые UI Automation patterns.
+  <data name="Main_CompatBody" xml:space="preserve"><value>Где работает. WriteLite проверяет текст в обычных полях ввода Windows-программ — в мессенджерах, почте, браузерах и редакторах. Поля паролей и текст, который нельзя редактировать, он не читает.
 
-Статический текст, поля только для чтения и поля паролей игнорируются полностью — они не читаются и не анализируются.
-
-Некоторые многострочные, браузерные и нестандартные редакторы отдают текст для чтения, но не позволяют прямую замену: в таких полях WriteLite показывает замечания без кнопки исправления.</value></data>
+В некоторых браузерных и нестандартных полях текст можно прочитать, но нельзя заменить. Там WriteLite показывает замечания без кнопки исправления.</value></data>
   <data name="Main_Restore" xml:space="preserve"><value>Восстановить</value></data>
   <data name="Main_ThirdPartyNoticesMissing" xml:space="preserve"><value>Файл THIRD_PARTY_NOTICES.txt не найден.</value></data>
   <data name="NoteCard_ActionsNote" xml:space="preserve"><value>Действия с заметкой</value></data>
@@ -871,6 +930,7 @@
   <data name="Reader_FragmentHighlighted" xml:space="preserve"><value>ФРАГМЕНТ ВЫДЕЛЕН</value></data>
   <data name="Reader_FragmentNotFound" xml:space="preserve"><value>ФРАГМЕНТ НЕ НАЙДЕН В ЭТОМ ФАЙЛЕ</value></data>
   <data name="Reader_Highlight" xml:space="preserve"><value>Выделить</value></data>
+  <data name="Reader_HighlightColour" xml:space="preserve"><value>Цвет выделения</value></data>
   <data name="Reader_HighlightTooltip" xml:space="preserve"><value>Выделить выбранный фрагмент</value></data>
   <data name="Reader_Hint" xml:space="preserve"><value>ВЫДЕЛИТЕ ТЕКСТ ДЛЯ ДЕЙСТВИЙ · F11 — ВО ВЕСЬ ЭКРАН</value></data>
   <data name="Reader_LineSpacingAutomation" xml:space="preserve"><value>Межстрочный интервал</value></data>

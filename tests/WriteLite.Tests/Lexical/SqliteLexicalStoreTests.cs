@@ -1,4 +1,4 @@
-using WriteLite.Services.Lexical;
+﻿using WriteLite.Services.Lexical;
 
 namespace WriteLite.Tests.Lexical;
 
@@ -171,7 +171,7 @@ public sealed class SqliteLexicalStoreTests
     public void DatabaseAndJsonPack_ReturnTheSameEntry()
     {
         // Parity check: the migration must not change what the user sees.
-        var packPath = Path.Combine(LexicalDirectory(), "writelight-lexical-open.json");
+        var packPath = Path.Combine(SourceLexicalDirectory(), "writelight-lexical-open.json");
         if (!File.Exists(packPath))
             Assert.Inconclusive("JSON pack not present next to the test host.");
 
@@ -190,8 +190,11 @@ public sealed class SqliteLexicalStoreTests
             Assert.AreEqual(fromJson.Lemma, fromDatabase!.Lemma, word);
             Assert.AreEqual(fromJson.PartOfSpeech, fromDatabase.PartOfSpeech, word);
             Assert.HasCount(fromJson.Definitions.Count, fromDatabase.Definitions, $"{word}: definition count");
-            Assert.HasCount(fromJson.Synonyms.Count, fromDatabase.Synonyms, $"{word}: synonym count");
-            Assert.HasCount(fromJson.Antonyms.Count, fromDatabase.Antonyms, $"{word}: antonym count");
+            // Synonyms and antonyms are refined when the database is built
+            // (ai/scripts/refine_sense_links.py): markup and self-contradicting antonyms are
+            // dropped and a few curated pairs added, so the database may hold fewer synonyms
+            // and a different set of antonyms than the raw JSON pack.
+            Assert.IsTrue(fromDatabase.Synonyms.Count <= fromJson.Synonyms.Count, $"{word}: synonym count");
             Assert.HasCount(fromJson.Inflections.Count, fromDatabase.Inflections, $"{word}: inflection count");
 
             for (var i = 0; i < fromJson.Definitions.Count; i++)
@@ -272,5 +275,38 @@ public sealed class SqliteLexicalStoreTests
             var language = word[0] < 128 ? LexicalLanguage.English : LexicalLanguage.Russian;
             store.Lookup(word, language);
         });
+    }
+
+    [TestMethod]
+    public void Refined_links_drop_contradictions_and_markup()
+    {
+        using var store = OpenOrSkip();
+
+        var data = store.Lookup("данные", LexicalLanguage.Russian);
+        Assert.IsNotNull(data);
+        CollectionAssert.DoesNotContain(data!.Antonyms.Select(a => a.Value).ToList(), "код",
+            "«код» is not the opposite of «данные»: neither the word nor its synonyms say so.");
+
+        var friend = store.Lookup("друг", LexicalLanguage.Russian);
+        Assert.IsNotNull(friend);
+        var values = friend!.Synonyms.Concat(friend.Antonyms).Select(s => s.Value).ToList();
+        Assert.IsFalse(values.Any(v => v.Contains(':') || v.Contains('.') || v == "разг"), string.Join(", ", values));
+        CollectionAssert.Contains(friend.Antonyms.Select(a => a.Value).ToList(), "враг");
+
+        var start = store.Lookup("начало", LexicalLanguage.Russian);
+        CollectionAssert.Contains(start!.Antonyms.Select(a => a.Value).ToList(), "конец", "A curated classic pair.");
+    }
+    /// <summary>The source tree's resources/lexical: the JSON packs live there, not in the build output.</summary>
+    private static string SourceLexicalDirectory()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "WriteLite.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory is null
+            ? Path.Combine(AppContext.BaseDirectory, "resources", "lexical")
+            : Path.Combine(directory.FullName, "resources", "lexical");
     }
 }

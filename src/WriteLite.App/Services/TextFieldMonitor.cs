@@ -10,6 +10,9 @@ namespace WriteLite.Services;
 public sealed class TextFieldMonitor : IDisposable
 {
     private const uint EventSystemForeground = 0x0003;
+    private const uint EventObjectFocus = 0x8005;
+    private const int ObjidSysMenu = -1;
+    private const int ObjidMenu = -3;
     private const uint WineventOutOfContext = 0x0000;
     private const uint WineventSkipOwnProcess = 0x0002;
     private static readonly TimeSpan PollInterval = WriteLiteDefaults.Analysis.TextFieldPollInterval;
@@ -31,7 +34,8 @@ public sealed class TextFieldMonitor : IDisposable
     private readonly object _stateGate = new();
     private readonly SemaphoreSlim _uiaOperationGate = new(1, 1);
     private readonly Func<bool> _isFullDictionaryLoaded;
-    private AutomationFocusChangedEventHandler? _focusHandler;
+    private WinEventDelegate? _focusHookHandler;
+    private IntPtr _focusHook;
     private WinEventDelegate? _foregroundHandler;
     private IntPtr _foregroundHook;
     private AutomationElement? _lastLoggedElement;
@@ -142,28 +146,14 @@ public sealed class TextFieldMonitor : IDisposable
         => TimeSpan.FromMilliseconds(Math.Clamp(value.TotalMilliseconds, minimumMs, maximumMs));
 
     /// <summary>
-    /// Begins monitoring. Returns as soon as WriteLite's own state is set up; the UI
-    /// Automation subscription completes in the background.
+    /// Begins monitoring. Everything here is local work — timers and two WinEvent hooks —
+    /// so nothing waits on another process.
     /// </summary>
     /// <remarks>
-    /// <para><b>Why the focus subscription is not awaited.</b>
-    /// <c>Automation.AddAutomationFocusChangedEventHandler</c> is a synchronous cross-process
-    /// COM call: it reaches into whatever currently has focus to attach a listener, and it
-    /// returns when that application's automation provider answers. When the provider is
-    /// wedged — a hung Electron window, a modal native dialog, an app mid-crash — it does not
-    /// answer, and this call blocks for as long as the COM timeout allows.</para>
-    ///
-    /// <para>Called on the dispatcher during startup, as it was, that is a foreign process
-    /// holding WriteLite's window closed. §36 of the Phase 7 brief asks for this to be fixed
-    /// in the architecture rather than explained away as a test-environment artefact, and the
-    /// fix is that the shell no longer waits for it: the timers, the foreground hook and the
-    /// started flag are all local work and happen immediately, and the one call that talks to
-    /// another process is moved off the dispatcher and bounded.</para>
-    ///
-    /// <para>Failure is isolated rather than fatal. Without the focus subscription WriteLite
-    /// still tracks the active field through <see cref="SubscribeForegroundEvents"/> and the
-    /// poll timer — it notices focus changes a fraction of a second later instead of
-    /// immediately. That is a degraded monitor, not a broken editor.</para>
+    /// The focus listener used to be <c>Automation.AddAutomationFocusChangedEventHandler</c>,
+    /// a cross-process call that had to be moved off the dispatcher because a wedged provider
+    /// could block it, and that later turned out to crash the process from .NET's own focus
+    /// thread. It is now a native hook; see <see cref="SubscribeFocusEvents"/>.
     /// </remarks>
     public void Start()
     {
@@ -178,87 +168,97 @@ public sealed class TextFieldMonitor : IDisposable
         _started = true;
         CompatibilityLogger.State("monitor-started");
 
-        SubscribeFocusEventsInBackground();
+        SubscribeFocusEvents();
         RefreshNow();
     }
 
-    /// <summary>How long to wait for the focus subscription before giving up on this attempt.</summary>
+    /// <summary>
+    /// Listens for keyboard focus moving between controls, through a native WinEvent hook.
+    /// </summary>
     /// <remarks>
-    /// Five seconds is far longer than the call takes against a healthy provider — it is
-    /// single-digit milliseconds — and short enough that a wedged one is recorded rather than
-    /// waited on indefinitely. Nothing is blocked meanwhile; the timeout exists so the log
-    /// says which application was responsible.
+    /// <para><b>Why not <c>Automation.AddAutomationFocusChangedEventHandler</c>.</b> That call
+    /// starts .NET's internal <c>FocusTracker</c>, which turns every focus WinEvent into an
+    /// <see cref="AutomationElement"/> on a thread of its own, through the client-side proxies.
+    /// For some non-client focus events — the system menu, which is exactly what maximising,
+    /// restoring or Alt+Space produce — the proxy itself throws a NullReferenceException
+    /// (<c>NonClientArea.CreateSystemMenu</c>). It is thrown on that internal thread, nothing
+    /// in WriteLite is on the stack, and the runtime ends the process. That was the
+    /// "WriteLite closes when the window goes fullscreen" crash of 8 December 2026.</para>
+    ///
+    /// <para>The hook only says "focus moved". WriteLite then asks for the focused control
+    /// itself, on its own bounded path (<see cref="GetFocusedElementAsync"/>), where a
+    /// failing provider is an exception it can catch and log rather than a dead process.</para>
     /// </remarks>
-    private static readonly TimeSpan FocusSubscriptionTimeout = WriteLiteDefaults.Analysis.FocusSubscriptionTimeout;
-
-    private void SubscribeFocusEventsInBackground()
+    private void SubscribeFocusEvents()
     {
-        var handler = new AutomationFocusChangedEventHandler(OnAutomationFocusChanged);
+        if (_focusHook != IntPtr.Zero) return;
 
-        _ = Task.Run(() =>
+        _focusHookHandler = OnFocusWinEvent;
+        _focusHook = SetWinEventHook(
+            EventObjectFocus,
+            EventObjectFocus,
+            IntPtr.Zero,
+            _focusHookHandler,
+            0,
+            0,
+            WineventOutOfContext | WineventSkipOwnProcess);
+
+        CompatibilityLogger.State(_focusHook == IntPtr.Zero
+            ? "focus-hook-unavailable"
+            : "focus-subscription-ready source=winevent");
+    }
+
+    private void UnsubscribeFocusEvents()
+    {
+        if (_focusHook == IntPtr.Zero) return;
+
+        UnhookWinEvent(_focusHook);
+        _focusHook = IntPtr.Zero;
+        _focusHookHandler = null;
+    }
+
+    private void OnFocusWinEvent(
+        IntPtr hook,
+        uint eventType,
+        IntPtr hwnd,
+        int objectId,
+        int childId,
+        uint eventThread,
+        uint eventTime)
+    {
+        // A WinEvent callback must never throw: it runs inside the message loop, and an
+        // exception here would take the dispatcher with it.
+        try
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            try
-            {
-                var subscription = Task.Run(() => Automation.AddAutomationFocusChangedEventHandler(handler));
-                if (!subscription.Wait(FocusSubscriptionTimeout))
-                {
-                    // The call is still outstanding inside a COM apartment and cannot be
-                    // cancelled. It is left to finish on its own; what matters is that
-                    // nothing is waiting for it.
-                    CompatibilityLogger.State(
-                        $"focus-subscription-slow elapsedMs={sw.ElapsedMilliseconds}");
-                    return;
-                }
+            if (!_started) return;
 
-                if (!_started)
-                {
-                    // Stopped while the subscription was in flight. Undo it here rather than
-                    // leaving a handler attached that Stop has already stopped looking for.
-                    Automation.RemoveAutomationFocusChangedEventHandler(handler);
-                    return;
-                }
+            // Menus and the system menu take focus only while they are open; there is no
+            // text field behind them to read, and asking for them is what used to crash.
+            if (objectId is ObjidSysMenu or ObjidMenu) return;
 
-                _focusHandler = handler;
-                CompatibilityLogger.State(
-                    $"focus-subscription-ready elapsedMs={sw.ElapsedMilliseconds}");
-            }
-            catch (Exception exception)
+            if (!AcceptSignal(ref _lastFocusSignalTick, 90))
             {
-                CompatibilityLogger.AccessError("subscribe-focus-events", null, exception);
+                CompatibilityLogger.Technical("focus-event-coalesced", "windowMs=90");
+                return;
             }
-        });
+
+            CompatibilityLogger.State("focus-event-received");
+            _ = RefreshNowAsync(force: false);
+        }
+        catch (Exception exception)
+        {
+            CompatibilityLogger.AccessError("focus-event", null, exception);
+        }
     }
 
     public void Stop()
     {
         if (!_started) return;
 
-        // Unsubscribing is the same cross-process COM call as subscribing and blocks in the
-        // same circumstances — on the way out that would be a hang closing to tray rather than
-        // a hang starting up. Off the dispatcher for the same reason, and not waited on: the
-        // process is either continuing without a monitor or exiting, and neither needs the
-        // acknowledgement.
-        var handler = _focusHandler;
-        if (handler is not null)
-        {
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    Automation.RemoveAutomationFocusChangedEventHandler(handler);
-                }
-                catch (Exception exception)
-                {
-                    CompatibilityLogger.AccessError("unsubscribe-focus-events", null, exception);
-                }
-            });
-        }
-
         _pollTimer.Stop();
         _idleTimer.Stop();
         UnsubscribeForegroundEvents();
-        _focusHandler = null;
+        UnsubscribeFocusEvents();
         _fastAnalysisRunner.Cancel();
         _deepAnalysisRunner?.Cancel();
         _monitorCancellation?.Cancel();
@@ -361,18 +361,6 @@ public sealed class TextFieldMonitor : IDisposable
     {
         _suppressedUntil = DateTimeOffset.Now.Add(duration);
         CompatibilityLogger.State("monitoring-suppressed");
-    }
-
-    private void OnAutomationFocusChanged(object sender, AutomationFocusChangedEventArgs e)
-    {
-        if (!AcceptSignal(ref _lastFocusSignalTick, 90))
-        {
-            CompatibilityLogger.Technical("focus-event-coalesced", "windowMs=90");
-            return;
-        }
-
-        CompatibilityLogger.State("focus-event-received");
-        _ = RefreshNowAsync(sender as AutomationElement, force: false);
     }
 
     private void SubscribeForegroundEvents()

@@ -75,6 +75,7 @@ public partial class NotesPage : UserControl
         EditorView.WordNavigationRequested += word => WordNavigationRequested?.Invoke(word);
         CalendarView.OpenRequested += note => OpenFromCalendar(note);
         BuildSmartFolders();
+        BuildQuickCreate();
         SizeChanged += (_, _) => ApplyResponsiveLayout();
     }
 
@@ -332,7 +333,7 @@ public partial class NotesPage : UserControl
         var (title, target) = ParseLink(raw);
         if (raw.Length == 0 || !IsOpenableTarget(target))
         {
-            MessageBox.Show(Window.GetWindow(this), Strings.Projects_BadLink, Strings.Nav_Notes, MessageBoxButton.OK, MessageBoxImage.Information);
+            Notice.Show(this, Strings.Projects_BadLink);
             return;
         }
 
@@ -472,6 +473,39 @@ public partial class NotesPage : UserControl
 
     private static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
 
+    /// <summary>The colour and icon of each kind, so a list of notes reads at a glance.</summary>
+    internal static (System.Windows.Media.Color Color, string Icon, string Name) KindLook(NoteKind kind) => kind switch
+    {
+        NoteKind.Task => (System.Windows.Media.Color.FromRgb(0xF2, 0x6B, 0x0F), "WlIconTask", "Задача"),
+        NoteKind.Checklist => (System.Windows.Media.Color.FromRgb(0x3B, 0xB2, 0x73), "WlIconCheck", "Список"),
+        NoteKind.Goal => (System.Windows.Media.Color.FromRgb(0xB0, 0x7C, 0xF0), "WlIconGoal", "Цель"),
+        NoteKind.Event => (System.Windows.Media.Color.FromRgb(0xE5, 0xB9, 0x3C), "WlIconCalendar", "Событие"),
+        _ => (System.Windows.Media.Color.FromRgb(0x5B, 0x8D, 0xEF), "WlIconNotes", "Заметка"),
+    };
+
+    /// <summary>A rounded tile with the kind's icon in its colour.</summary>
+    private FrameworkElement KindTile(NoteKind kind, double size = 32)
+    {
+        var (color, icon, _) = KindLook(kind);
+        var path = new System.Windows.Shapes.Path
+        {
+            Style = (Style)FindResource("WlIconSm"),
+            Stroke = new SolidColorBrush(color),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        path.SetResourceReference(System.Windows.Shapes.Path.DataProperty, icon);
+        return new Border
+        {
+            Width = size,
+            Height = size,
+            CornerRadius = new CornerRadius(size / 4),
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x2A, color.R, color.G, color.B)),
+            Child = path,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+    }
+
     private FrameworkElement Row(Note note)
     {
         var selected = note.Id == _selectedId;
@@ -480,57 +514,105 @@ public partial class NotesPage : UserControl
             Text = note.DisplayTitle,
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brush("WlText"),
+            Foreground = Brush(note.IsCompleted ? "WlTextMuted" : "WlText"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         if (note.IsCompleted) title.TextDecorations = TextDecorations.Strikethrough;
 
-        var when = new TextBlock
+        var head = new DockPanel { LastChildFill = true };
+        if (note.IsPinned && _folder != NotesFolderKind.Trash)
         {
-            Text = WhenLabel(note),
-            FontSize = 12,
-            Foreground = Brush(selected ? "WlTextSecondary" : "WlTextMuted"),
-            Margin = new Thickness(0, 0, 8, 0),
-        };
+            var pin = new System.Windows.Shapes.Path
+            {
+                Style = (Style)FindResource("WlIconSm"),
+                Stroke = Brush("WlBrand"),
+                Width = 12,
+                Height = 12,
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            pin.SetResourceReference(System.Windows.Shapes.Path.DataProperty, "WlIconPin");
+            DockPanel.SetDock(pin, Dock.Right);
+            head.Children.Add(pin);
+        }
+
+        head.Children.Add(title);
+
+        // Two lines of the text: enough to recognise a note without opening it.
         var preview = new TextBlock
         {
             Text = Preview(note),
-            FontSize = 12,
+            FontSize = 12.5,
+            Foreground = Brush("WlTextSecondary"),
+            TextTrimming = TextTrimming.WordEllipsis,
+            TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 36,
+            Margin = new Thickness(0, 3, 0, 0),
+        };
+
+        var metaParts = new List<string> { WhenLabel(note) };
+        if (_folder != NotesFolderKind.Project && note.ProjectId is not null && _notes?.FindProject(note.ProjectId) is { } project)
+        {
+            metaParts.Add(project.DisplayName);
+        }
+
+        if (!string.IsNullOrWhiteSpace(note.Category)) metaParts.Add("#" + note.Category);
+        var meta = new TextBlock
+        {
+            Text = string.Join("  ·  ", metaParts),
+            FontSize = 11.5,
             Foreground = Brush("WlTextMuted"),
             TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 5, 0, 0),
         };
-        var meta = new DockPanel { Margin = new Thickness(0, 3, 0, 0), LastChildFill = true };
-        meta.Children.Add(when);
-        meta.Children.Add(preview);
 
         var text = new StackPanel();
-        text.Children.Add(title);
+        text.Children.Add(head);
+        text.Children.Add(preview);
         text.Children.Add(meta);
         if (Badge(note) is { } badge) text.Children.Add(badge);
+        if (ProgressBar(note) is { } bar) text.Children.Add(bar);
 
         var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var tile = KindTile(note.Kind);
+        tile.Margin = new Thickness(0, 1, 12, 0);
+        grid.Children.Add(tile);
+        Grid.SetColumn(text, 1);
         grid.Children.Add(text);
         if (Thumbnail(note) is { } thumb)
         {
-            Grid.SetColumn(thumb, 1);
+            Grid.SetColumn(thumb, 2);
             grid.Children.Add(thumb);
         }
 
         var row = new Border
         {
             Child = grid,
-            Padding = new Thickness(12, 9, 10, 10),
-            CornerRadius = new CornerRadius(9),
-            Margin = new Thickness(0, 1, 0, 1),
+            Padding = new Thickness(12, 11, 12, 12),
+            CornerRadius = new CornerRadius(12),
+            Margin = new Thickness(0, 2, 0, 2),
             Cursor = System.Windows.Input.Cursors.Hand,
             Tag = note.Id,
+            BorderThickness = new Thickness(1),
+            BorderBrush = selected ? Brush("WlBrandDim") : System.Windows.Media.Brushes.Transparent,
             Background = selected ? Brush("WlBrandSoft") : System.Windows.Media.Brushes.Transparent,
         };
         System.Windows.Automation.AutomationProperties.SetName(row, note.DisplayTitle);
-        row.MouseEnter += (_, _) => { if (note.Id != _selectedId) row.Background = Brush("WlHover"); };
-        row.MouseLeave += (_, _) => { if (note.Id != _selectedId) row.Background = System.Windows.Media.Brushes.Transparent; };
+        row.MouseEnter += (_, _) =>
+        {
+            if (note.Id == _selectedId) return;
+            row.Background = Brush("WlHover");
+            row.BorderBrush = Brush("WlLine");
+        };
+        row.MouseLeave += (_, _) =>
+        {
+            if (note.Id == _selectedId) return;
+            row.Background = System.Windows.Media.Brushes.Transparent;
+            row.BorderBrush = System.Windows.Media.Brushes.Transparent;
+        };
         row.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 1) Select(note);
@@ -544,6 +626,25 @@ public partial class NotesPage : UserControl
         };
         row.ContextMenu = RowMenu(note);
         return row;
+    }
+
+    /// <summary>A thin bar under a checklist or a goal: how much of it is done.</summary>
+    private FrameworkElement? ProgressBar(Note note)
+    {
+        if (note.Items.Count == 0) return null;
+        var share = (double)note.DoneCount / note.Items.Count;
+        var (color, _, _) = KindLook(note.Kind);
+        var track = new Grid { Height = 3, Margin = new Thickness(0, 7, 24, 0) };
+        track.Children.Add(new Border { CornerRadius = new CornerRadius(1.5), Background = Brush("WlLine") });
+        var fill = new Border
+        {
+            CornerRadius = new CornerRadius(1.5),
+            Background = new SolidColorBrush(color),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        track.SizeChanged += (_, e) => fill.Width = e.NewSize.Width * share;
+        track.Children.Add(fill);
+        return track;
     }
 
     private string WhenLabel(Note note)
@@ -753,8 +854,21 @@ public partial class NotesPage : UserControl
         var open = EditorView.IsOpen && _selectedId is not null;
         EditorView.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         EmptyState.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
-        if (!open) EmptyTitle.Text = _folder == NotesFolderKind.Trash ? "Недавно удалённые" : "Выберите заметку";
+        if (open) return;
+
+        var trash = _folder == NotesFolderKind.Trash;
+        EmptyTitle.Text = trash ? "Недавно удалённые" : GreetingTitle();
+        TodayText.Text = trash ? "Выберите заметку, чтобы восстановить её из контекстного меню." : TodaySummary();
+        QuickCreate.Visibility = trash ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private static string GreetingTitle() => DateTime.Now.Hour switch
+    {
+        < 5 => "Тихой ночи",
+        < 12 => "Доброе утро",
+        < 18 => "Добрый день",
+        _ => "Добрый вечер",
+    };
 
     private void OnEditorClosed(NoteEditorView editor)
     {
@@ -794,6 +908,223 @@ public partial class NotesPage : UserControl
 
     private void NewNote_Click(object sender, RoutedEventArgs e) => CreateNote();
 
+    private void NewKind_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = NewMenu();
+        foreach (var kind in new[] { NoteKind.Note, NoteKind.Task, NoteKind.Checklist, NoteKind.Goal, NoteKind.Event })
+        {
+            var (_, icon, name) = KindLook(kind);
+            var item = MenuEntry(name, () => CreateNote(kind));
+            item.Icon = KindTile(kind, 16);
+            menu.Items.Add(item);
+        }
+
+        menu.PlacementTarget = NewKindButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>The three quick starts on the empty pane.</summary>
+    private void BuildQuickCreate()
+    {
+        QuickCreate.Children.Clear();
+        foreach (var (kind, title, hint) in new[]
+                 {
+                     (NoteKind.Note, "Заметка", "Мысль, черновик, конспект"),
+                     (NoteKind.Checklist, "Список дел", "Пункты, которые можно отмечать"),
+                     (NoteKind.Event, "Событие", "Встреча или дата в календаре"),
+                 })
+        {
+            var card = new StackPanel();
+            var tile = KindTile(kind, 36);
+            tile.HorizontalAlignment = HorizontalAlignment.Left;
+            card.Children.Add(tile);
+            card.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brush("WlText"),
+                Margin = new Thickness(0, 12, 0, 0),
+            });
+            card.Children.Add(new TextBlock
+            {
+                Text = hint,
+                FontSize = 12,
+                Foreground = Brush("WlTextMuted"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 3, 0, 0),
+            });
+
+            var border = new Border
+            {
+                Child = card,
+                Padding = new Thickness(14),
+                Margin = new Thickness(5),
+                CornerRadius = new CornerRadius(12),
+                Background = Brush("WlSurface"),
+                BorderBrush = Brush("WlLine"),
+                BorderThickness = new Thickness(1),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform(1, 1),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(border, "Создать: " + title);
+            var chosen = kind;
+            border.MouseEnter += (_, _) =>
+            {
+                border.BorderBrush = Brush("WlBrandDim");
+                Lift(border, 1.03);
+            };
+            border.MouseLeave += (_, _) =>
+            {
+                border.BorderBrush = Brush("WlLine");
+                Lift(border, 1.0);
+            };
+            border.MouseLeftButtonUp += (_, _) => CreateNote(chosen);
+            QuickCreate.Children.Add(border);
+        }
+    }
+
+    private static void Lift(FrameworkElement element, double scale)
+    {
+        if (element.RenderTransform is not ScaleTransform transform) return;
+        var animation = new System.Windows.Media.Animation.DoubleAnimation(scale, TimeSpan.FromMilliseconds(140))
+        {
+            EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut },
+        };
+        transform.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
+        transform.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
+    }
+
+    /// <summary>«Сегодня: 2 задачи, 1 событие» — what is waiting, on the empty pane.</summary>
+    private string TodaySummary()
+    {
+        if (_notes is null) return string.Empty;
+        var live = _notes.All.Where(n => !n.IsDeleted && !n.IsCompleted).ToList();
+        var today = DateTime.Today;
+        var events = live.Count(n => n.Kind == NoteKind.Event && n.DueDate is { } d && d.LocalDateTime.Date == today);
+        var due = live.Count(n => n.Kind != NoteKind.Event && n.DueDate is { } d && d.LocalDateTime.Date == today);
+        var overdue = live.Count(n => n.Kind != NoteKind.Event && n.DueDate is { } d && d.LocalDateTime.Date < today);
+        var parts = new List<string>();
+        if (due > 0) parts.Add($"{due} {RussianPlural.Form(due, "дело", "дела", "дел")} на сегодня");
+        if (events > 0) parts.Add($"{events} {RussianPlural.Form(events, "событие", "события", "событий")}");
+        if (overdue > 0) parts.Add($"{overdue} {RussianPlural.Form(overdue, "просрочено", "просрочено", "просрочено")}");
+        return parts.Count == 0
+            ? "На сегодня ничего не запланировано. Начните с чего-нибудь простого:"
+            : "Сегодня: " + string.Join(", ", parts) + ".";
+    }
+
+    // ── Quick capture ────────────────────────────────────────────────────────
+
+    private void Capture_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var text = CaptureBox.Text ?? string.Empty;
+        CapturePlaceholder.Visibility = text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        CapturePreview.Children.Clear();
+
+        if (text.Trim().Length == 0)
+        {
+            CapturePreview.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var capture = QuickCaptureParser.Parse(text, DateTimeOffset.Now);
+        foreach (var part in capture.Describe(DateTimeOffset.Now))
+        {
+            var chip = new Border
+            {
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(8, 2, 8, 3),
+                Margin = new Thickness(0, 0, 6, 4),
+                Background = (Brush)FindResource(CapturePreview.Children.Count == 0 ? "WlBrandSoft" : "WlRaised"),
+                Child = new TextBlock
+                {
+                    Text = part,
+                    FontSize = 11.5,
+                    Foreground = (Brush)FindResource(CapturePreview.Children.Count == 0 ? "WlBrand" : "WlTextSecondary")
+                }
+            };
+            CapturePreview.Children.Add(chip);
+        }
+
+        CapturePreview.Visibility = Visibility.Visible;
+    }
+
+    private void Capture_FocusChanged(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        var focused = CaptureBox.IsKeyboardFocusWithin;
+        CaptureHelp.Visibility = focused ? Visibility.Visible : Visibility.Collapsed;
+        CaptureCard.BorderBrush = (Brush)FindResource(focused ? "WlLineAccent" : "WlLine");
+    }
+
+    private void Capture_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape)
+        {
+            CaptureBox.Text = string.Empty;
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key != System.Windows.Input.Key.Enter || (Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var open = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        CaptureNote(open);
+    }
+
+    /// <summary>Files what was typed as a note and, unless asked to open it, stays ready for the next one.</summary>
+    private void CaptureNote(bool open)
+    {
+        if (_notes is null || string.IsNullOrWhiteSpace(CaptureBox.Text))
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.Now;
+        var capture = QuickCaptureParser.Parse(CaptureBox.Text, now);
+        var title = capture.Title.Length > 0 ? capture.Title : capture.Items.FirstOrDefault() ?? "Заметка";
+
+        if (_folder is NotesFolderKind.Trash or NotesFolderKind.Calendar or NotesFolderKind.Completed)
+        {
+            _smart[NotesFolderKind.All].Button.IsChecked = true;
+        }
+
+        var note = _notes.Create(capture.Kind, title, projectId: _folder == NotesFolderKind.Project ? _projectId : null);
+        note.DueDate = capture.Due;
+        note.IsAllDay = capture.Due is not null && !capture.HasTime;
+        note.Category = capture.Category;
+        foreach (var item in capture.Items)
+        {
+            note.Items.Add(new NoteChecklistItem { Text = item });
+        }
+
+        _notes.Update(note);
+        if (capture.Pinned || _folder == NotesFolderKind.Pinned)
+        {
+            _notes.SetPinned(note.Id, true);
+        }
+
+        CaptureBox.Text = string.Empty;
+        Refresh();
+
+        var summary = string.Join(" · ", capture.Describe(now));
+        Notice.Show(this, $"«{title}» — {summary.ToLower(System.Globalization.CultureInfo.CurrentCulture)}", NoticeKind.Success);
+
+        if (open)
+        {
+            Open(note);
+        }
+        else
+        {
+            CaptureBox.Focus();
+        }
+    }
+
     public void CreateNote(NoteKind kind = NoteKind.Note)
     {
         if (_notes is null) return;
@@ -814,9 +1145,7 @@ public partial class NotesPage : UserControl
     private void EmptyTrash_Click(object sender, RoutedEventArgs e)
     {
         if (_notes is null) return;
-        var confirm = MessageBox.Show(Window.GetWindow(this),
-            "Удалить все заметки из корзины навсегда?", Strings.Nav_Notes, MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (confirm == MessageBoxResult.Yes) _notes.EmptyTrash();
+        if (Notice.Confirm(this, "Очистить корзину?", "Заметки из корзины будут удалены навсегда.", "Очистить")) _notes.EmptyTrash();
     }
 
     private void Search_Changed(object sender, TextChangedEventArgs e)
