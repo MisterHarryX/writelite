@@ -1,4 +1,4 @@
-namespace WriteLite.Services.Lexical;
+﻿namespace WriteLite.Services.Lexical;
 
 /// <summary>
 /// Deterministic Russian morphology without external neural models.
@@ -136,8 +136,14 @@ public sealed class RuleBasedMorphologyService : IWordMorphologyService
     public string? InflectLike(string originalSurface, string lemmaForm, LexicalLanguage language)
     {
         if (string.IsNullOrWhiteSpace(lemmaForm)) return null;
-        var entry = _lookupEntry?.Invoke(lemmaForm, language)
-                    ?? _lookupEntry?.Invoke(originalSurface, language);
+
+        // A translation is in the other alphabet: nothing of the original's paradigm applies.
+        if (IsLatin(originalSurface) != IsLatin(lemmaForm)) return ApplySurfaceCase(originalSurface, lemmaForm);
+
+        // Only the replacement's own paradigm. Falling back to the original word's paradigm
+        // could only ever find the original word again, which turned every replacement whose
+        // lemma the pack did not know into a refused no-op.
+        var entry = _lookupEntry?.Invoke(lemmaForm, language);
         if (entry?.Inflections is { Count: > 0 })
         {
             var lowerOrig = originalSurface.ToLowerInvariant();
@@ -150,6 +156,8 @@ public sealed class RuleBasedMorphologyService : IWordMorphologyService
 
         return ApplySurfaceCase(originalSurface, lemmaForm);
     }
+
+    private static bool IsLatin(string text) => text.Any(ch => ch is >= 'a' and <= 'z' or >= 'A' and <= 'Z');
 
     private static readonly string[] RuNounEndings =
     [

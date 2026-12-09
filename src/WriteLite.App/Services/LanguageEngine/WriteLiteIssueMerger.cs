@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using WriteLite.Models;
 
 namespace WriteLite.Services.LanguageEngine;
@@ -71,6 +71,20 @@ public sealed class WriteLiteIssueMerger
                 {
                     accepted[i] = MergeDuplicateMetadata(existing, candidate);
 
+                    duplicateCount++;
+                    drop = true;
+                    break;
+                }
+
+                if (RangesOverlap(existing.Issue, candidate.Issue)
+                    && EngineDefersToBuiltIn(existing, candidate) is { } builtInWins)
+                {
+                    // The engine is a second opinion on a fragment a WriteLite rule has already
+                    // judged. Kept side by side, the engine's version — often a bare "possible
+                    // typo" with no fix, or the same fix on a different span — showed as a second
+                    // card, was the one the benchmark matched, and cost the built-in fix its
+                    // place: all 30 homoglyph items scored 0 with the engine on (Dec 2026).
+                    accepted[i] = builtInWins;
                     duplicateCount++;
                     drop = true;
                     break;
@@ -349,6 +363,33 @@ public sealed class WriteLiteIssueMerger
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// When one of two overlapping findings comes from a WriteLite rule and the other from the
+    /// engine, and they are about the same kind of thing, the WriteLite one — returned here.
+    /// Null when the pair is not of that shape and normal conflict handling applies.
+    /// </summary>
+    /// <remarks>
+    /// Same kind means close categories, or the engine's finding has no fix at all. Different
+    /// kinds on one fragment (a comma and a spelling fix in the same words) are still both kept.
+    /// </remarks>
+    private static ScoredIssue? EngineDefersToBuiltIn(ScoredIssue a, ScoredIssue b)
+    {
+        var (builtIn, engine) = a.SourceRank < 2 && b.SourceRank >= 2 ? (a, b)
+            : b.SourceRank < 2 && a.SourceRank >= 2 ? (b, a)
+            : (null, null);
+        if (builtIn is null || engine is null) return null;
+
+        // Russian only. WriteLite's own English check is the dictionary speller, and there the
+        // engine's context-aware fix is the better one: deferring turned «dont» into «font» and
+        // «kitchn» into «kitten» (en_dev_v1, Dec 2026).
+        if (builtIn.Issue.RuleId.StartsWith("en.", StringComparison.Ordinal)) return null;
+        if (string.IsNullOrEmpty(builtIn.Issue.Replacement) && builtIn.Issue.Category != IssueCategory.Punctuation) return null;
+
+        var sameKind = CategoriesClose(builtIn.Issue.Category, engine.Issue.Category)
+                       || string.IsNullOrEmpty(engine.Issue.Replacement);
+        return sameKind ? builtIn : null;
     }
 
     private static bool SameReplacement(TextIssue a, TextIssue b)

@@ -49,7 +49,6 @@ public partial class ReaderView : UserControl
     /// <summary>Narrowest the reading column may become before the panel gives way to it.</summary>
     private const double MinimumTextWidth = 460;
 
-    private readonly DocumentSerializer _serializer = new();
     private readonly System.Windows.Threading.DispatcherTimer _positionTimer = new();
     private readonly System.Windows.Threading.DispatcherTimer _announceTimer = new();
 
@@ -77,14 +76,19 @@ public partial class ReaderView : UserControl
     /// <summary>Page shown in the box, so typing in it is not fought by every scroll event.</summary>
     private int _renderedPage;
 
-    /// <summary>The character to come back to after a run of typography changes.</summary>
-    private int? _typographyAnchor;
+    /// <summary>The page on screen, 1-based. Zero before a book is open.</summary>
+    private int _page;
 
-    private bool _typographyRestorePending;
+    /// <summary>When the last page turn happened, so one flick of the wheel turns one page.</summary>
+    private DateTime _lastTurn = DateTime.MinValue;
+
+    /// <summary>Wheel notches pushed against the edge of a page that is taller than the window.</summary>
+    private int _edgePushes;
 
     public ReaderView()
     {
         InitializeComponent();
+        SetHighlightTint(_highlightTint);
 
         _positionTimer.Interval = PositionSaveDelay;
         _positionTimer.Tick += (_, _) =>
@@ -150,7 +154,7 @@ public partial class ReaderView : UserControl
 
         _project = project;
         _document = null;
-        _typographyAnchor = null;
+        _page = 0;
 
         TitleText.Text = project.Title;
         AutomationProperties.SetName(this, string.Format(Strings.Reader_AutomationNameFormat, project.Title));
@@ -159,6 +163,7 @@ public partial class ReaderView : UserControl
 
         ErrorState.Visibility = Visibility.Collapsed;
         Canvas.Document = new FlowDocument();
+        PageFrame.Visibility = Visibility.Hidden;
         LoadingHint.Text = project.SourceFileName;
         Motion.Reveal(LoadingState, offset: 0);
         SetActionsEnabled(false);
@@ -171,8 +176,12 @@ public partial class ReaderView : UserControl
 
         try
         {
-            var imported = await Task.Run(
-                () => _serializer.LoadAsync(project.SourcePath, cancellationToken: token), token);
+            // Off the dispatcher: the first open of a PDF is the importer's work. Every open
+            // after that reads the converted book from the cache, which is what makes a long
+            // book open almost at once the second time.
+            var cacheKey = string.IsNullOrWhiteSpace(project.Fingerprint) ? project.Id : project.Fingerprint;
+            var (content, sourceTitle) = await Task.Run(
+                () => BookLoader.LoadAsync(project.SourcePath, cacheKey, token), token);
 
             if (token.IsCancellationRequested)
             {
@@ -181,19 +190,13 @@ public partial class ReaderView : UserControl
 
             // The title of the document beats the filename, but only the first time:
             // a title the reader has renamed must not be overwritten on every open.
-            if (string.IsNullOrWhiteSpace(project.Title) && imported.Document.Metadata.Title is { Length: > 0 } title)
+            if (string.IsNullOrWhiteSpace(project.Title) && sourceTitle is { Length: > 0 } title)
             {
                 project.Title = title;
                 TitleText.Text = title;
             }
 
-            var reading = ReadingDocument.Build(imported.Document, project.Typography);
-            if (token.IsCancellationRequested)
-            {
-                return;
-            }
-
-            AdoptDocument(reading);
+            AdoptDocument(ReadingDocument.Create(content, project.Typography));
         }
         catch (OperationCanceledException)
         {
@@ -220,6 +223,7 @@ public partial class ReaderView : UserControl
         Canvas.Document = reading.Flow;
         LoadingState.Visibility = Visibility.Collapsed;
         ErrorState.Visibility = Visibility.Collapsed;
+        PageFrame.Visibility = Visibility.Visible;
         SetActionsEnabled(true);
 
         if (_project is not null)
@@ -227,28 +231,24 @@ public partial class ReaderView : UserControl
             _project.TextLength = reading.Length;
         }
 
-        ApplyMarks();
+        RunningTitle.Text = RunningTitleFor(_project, reading);
+        ApplyComfort();
+        ApplySheetWidth();
+
+        var position = _project is null ? 0 : ReadingAnchorResolver.ClampPosition(_project.Position, reading.Length);
+        ShowPage(_pagination.PageAt(position), focus: position > _pagination.OffsetOfPage(_pagination.PageAt(position)) ? position : null, animate: false);
+
         RenderPanel();
         RenderSummary();
-        ApplyComfort();
+        Motion.Reveal(PageFrame, offset: 8);
+    }
 
-        // Layout has to finish before a character rectangle exists, so restoring the
-        // position waits a beat rather than scrolling to zero and looking like the
-        // book forgot where it was. Guarded on the document it was queued for: opening
-        // a second book inside that beat must not scroll the new one to the old one's
-        // place, and closing the reader must not scroll anything at all.
-        Dispatcher.BeginInvoke(
-            System.Windows.Threading.DispatcherPriority.Loaded,
-            new Action(() =>
-            {
-                if (!ReferenceEquals(_document, reading))
-                {
-                    return;
-                }
-
-                RestorePosition();
-                Motion.Reveal(Canvas, offset: 8);
-            }));
+    private static string RunningTitleFor(ReadingProject? project, ReadingDocument reading)
+    {
+        var title = project?.Title is { Length: > 0 } own ? own : reading.Content.Title ?? string.Empty;
+        return reading.Content.Author is { Length: > 0 } author && !title.Contains(author, StringComparison.CurrentCultureIgnoreCase)
+            ? $"{author} · {title}"
+            : title;
     }
 
     private void ShowMissingSource()
@@ -265,6 +265,7 @@ public partial class ReaderView : UserControl
     private void ShowError(string title, string hint)
     {
         LoadingState.Visibility = Visibility.Collapsed;
+        PageFrame.Visibility = Visibility.Collapsed;
         ErrorTitle.Text = title;
         ErrorHint.Text = hint;
         RelocateButton.Visibility = Visibility.Collapsed;
@@ -285,6 +286,8 @@ public partial class ReaderView : UserControl
             // be the interface claiming a state the reader is not in.
             PreviousPageButton.IsEnabled = false;
             NextPageButton.IsEnabled = false;
+            SidePreviousButton.IsEnabled = false;
+            SideNextButton.IsEnabled = false;
             PageBox.Text = string.Empty;
             PageCountText.Text = string.Empty;
             _pagination = ReadingPagination.Empty;
@@ -517,8 +520,47 @@ public partial class ReaderView : UserControl
     // path reaches for a live TextSelection after focus has moved on — which is what
     // made these actions silently do nothing when started from the menu.
 
+    /// <summary>The colour «Выделить» paints with, wherever it is pressed.</summary>
+    private HighlightTint _highlightTint = HighlightTint.Amber;
+
     private void Highlight_Click(object sender, RoutedEventArgs e) =>
-        AddHighlight(HighlightTint.Amber, CaptureSelection());
+        AddHighlight(_highlightTint, CaptureSelection());
+
+    /// <summary>The four colours, as a menu under the toolbar's chevron.</summary>
+    private void HighlightColour_Click(object sender, RoutedEventArgs e)
+    {
+        var selection = CaptureSelection();
+        var menu = new ContextMenu
+        {
+            Style = TryFindResource("WlContextMenu") as Style,
+            PlacementTarget = HighlightButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom
+        };
+
+        foreach (var (header, tint) in TintChoices())
+        {
+            menu.Items.Add(TintItem(header, tint, selection));
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private static (string Header, HighlightTint Tint)[] TintChoices() =>
+    [
+        (Strings.Reader_TintAmber, HighlightTint.Amber),
+        (Strings.Reader_TintSage, HighlightTint.Sage),
+        (Strings.Reader_TintCoral, HighlightTint.Coral),
+        (Strings.Reader_TintNeutral, HighlightTint.Neutral)
+    ];
+
+    private void SetHighlightTint(HighlightTint tint)
+    {
+        _highlightTint = tint;
+        if (HighlightSwatch is not null)
+        {
+            HighlightSwatch.Fill = TintDot(tint);
+        }
+    }
 
     private void AddHighlight(HighlightTint tint, ReaderSelection? selection)
     {
@@ -1150,23 +1192,10 @@ public partial class ReaderView : UserControl
 
     private void GoToOffset(int offset) => GoToOffset(offset, lead: true);
 
-    /// <param name="lead">
-    /// Whether to leave a third of a viewport above the target.
-    /// </param>
-    /// <remarks>
-    /// <para>Lead-in is right when the destination is a passage inside the text — a
-    /// highlight, an annotation, a bookmark — because a marked sentence pinned to the top
-    /// edge reads as though the book starts there, and what came before it is part of
-    /// understanding it.</para>
-    ///
-    /// <para>It is wrong for a page, and measurably so: a page jump scrolled with lead-in
-    /// leaves the top of the viewport a third of a screen *before* the page begins, so the
-    /// reading position — which is the character at the top of the viewport — is the previous
-    /// page, and the reader is told they are on page 6 immediately after asking for page 7.
-    /// That is what <c>TheForwardArrowMovesExactlyOnePage</c> caught. A page starts where it
-    /// starts.</para>
-    /// </remarks>
-    /// <inheritdoc cref="GoToOffset(int)"/>
+    /// <summary>
+    /// Shows the page holding <paramref name="offset"/> and brings that character into view.
+    /// </summary>
+    /// <param name="lead">Whether to leave a third of a viewport above the target when the page is taller than the window.</param>
     private void GoToOffset(int offset, bool lead)
     {
         if (_document is null)
@@ -1174,50 +1203,170 @@ public partial class ReaderView : UserControl
             return;
         }
 
-        var pointer = _document.PointerAt(offset);
-        var rect = pointer.GetCharacterRect(LogicalDirection.Forward);
-
-        if (rect.IsEmpty)
+        offset = Math.Clamp(offset, 0, _document.Length);
+        var page = _pagination.PageAt(offset);
+        if (page != _page || !_document.IsRendered(offset))
         {
+            ShowPage(page, focus: offset > _pagination.OffsetOfPage(page) ? offset : null, lead: lead);
             return;
         }
 
-        // The canvas does not scroll itself (see WlReadingCanvas): the page scrolls,
-        // so the character rectangle is already in the scrolled content's space.
-        var leadHeight = lead ? CanvasScroll.ViewportHeight / 3 : 0;
-        _restoringPosition = true;
-        CanvasScroll.ScrollToVerticalOffset(Math.Max(0, rect.Top + Canvas.Margin.Top - leadHeight));
-
-        Dispatcher.BeginInvoke(
-            System.Windows.Threading.DispatcherPriority.Background,
-            new Action(() => _restoringPosition = false));
+        ScrollToCharacter(offset, lead);
     }
 
-    private void RestorePosition()
+    /// <summary>
+    /// Renders one page of the book and makes it the reader's position.
+    /// </summary>
+    /// <param name="focus">A character on the page to scroll to; null for the top of the page.</param>
+    /// <param name="fromEnd">Show the bottom of the page (turning back through a tall page).</param>
+    private void ShowPage(int page, int? focus = null, bool fromEnd = false, bool lead = true, bool animate = true)
     {
-        if (_project is null || _document is null)
+        if (_document is null)
         {
             return;
         }
 
-        var position = ReadingAnchorResolver.ClampPosition(_project.Position, _document.Length);
-        if (position > 0)
+        var clamped = Math.Clamp(page, 1, _pagination.PageCount);
+        var start = _pagination.OffsetOfPage(clamped);
+        var end = clamped < _pagination.PageCount ? _pagination.OffsetOfPage(clamped + 1) : _document.Length;
+
+        var forward = clamped >= _page;
+        _page = clamped;
+        _edgePushes = 0;
+
+        // One page of objects instead of the whole book: this is why opening, resizing and
+        // every typography change are immediate now.
+        _document.Render(start, Math.Max(start + 1, end));
+        ApplyMarks();
+        RenderRunningChapter(start);
+        RenderFolio();
+
+        _restoringPosition = true;
+        CanvasScroll.ScrollToVerticalOffset(0);
+
+        Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Loaded,
+            new Action(() =>
+            {
+                if (_document is null || _page != clamped)
+                {
+                    return;
+                }
+
+                if (focus is { } target)
+                {
+                    ScrollToCharacter(target, lead);
+                }
+                else if (fromEnd)
+                {
+                    CanvasScroll.ScrollToEnd();
+                }
+
+                Dispatcher.BeginInvoke(
+                    System.Windows.Threading.DispatcherPriority.Background,
+                    new Action(() => _restoringPosition = false));
+            }));
+
+        if (animate)
         {
-            GoToOffset(position);
+            Motion.Reveal(PageSheet, offset: 0);
+            TurnSlide(forward);
         }
 
+        var position = focus ?? start;
         RenderProgress(position);
+        RenderPage(position, force: true);
+    }
+
+    /// <summary>A short slide in the direction of the turn, the way a page moves under a hand.</summary>
+    private void TurnSlide(bool forward)
+    {
+        if (!Motion.IsEnabled)
+        {
+            return;
+        }
+
+        var shift = PageFrame.RenderTransform as TranslateTransform;
+        if (shift is null || shift.IsFrozen)
+        {
+            shift = new TranslateTransform();
+            PageFrame.RenderTransform = shift;
+        }
+
+        shift.BeginAnimation(
+            TranslateTransform.XProperty,
+            new System.Windows.Media.Animation.DoubleAnimation(forward ? 18 : -18, 0, TimeSpan.FromMilliseconds(170))
+            {
+                EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+            });
+    }
+
+    private void ScrollToCharacter(int offset, bool lead)
+    {
+        if (_document is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var rect = _document.PointerAt(offset).GetCharacterRect(LogicalDirection.Forward);
+            if (rect.IsEmpty)
+            {
+                return;
+            }
+
+            var origin = Canvas.TranslatePoint(new Point(0, rect.Top), CanvasScroll);
+            var leadHeight = lead ? CanvasScroll.ViewportHeight / 3 : 24;
+            _restoringPosition = true;
+            CanvasScroll.ScrollToVerticalOffset(Math.Max(0, CanvasScroll.VerticalOffset + origin.Y - leadHeight));
+            Dispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.Background,
+                new Action(() => _restoringPosition = false));
+        }
+        catch (InvalidOperationException)
+        {
+            // Layout not ready yet; the page is already showing.
+        }
+    }
+
+    /// <summary>The chapter the page belongs to, for the right side of the running head.</summary>
+    private void RenderRunningChapter(int pageStart)
+    {
+        if (_document is null)
+        {
+            RunningChapter.Text = string.Empty;
+            return;
+        }
+
+        var chapter = string.Empty;
+        foreach (var heading in _document.Headings)
+        {
+            if (heading.Offset > pageStart + 1)
+            {
+                break;
+            }
+
+            chapter = heading.Title;
+        }
+
+        RunningChapter.Text = chapter;
+    }
+
+    private void RenderFolio()
+    {
+        FolioText.Text = $"— {_page} —";
+        FolioOf.Text = $"СТРАНИЦА {_page} ИЗ {_pagination.PageCount}";
+        AutomationProperties.SetName(Folio, string.Format(Strings.Reader_PageOf, _page, _pagination.PageCount));
     }
 
     /// <summary>
     /// The offset of the first character visible at the top of the viewport.
     /// </summary>
     /// <remarks>
-    /// Only answerable once WPF has laid the document out. <c>GetPositionFromPoint</c>
-    /// goes to the document's text view, and a text view whose layout has been
-    /// invalidated — which is precisely what changing the type size does — throws
-    /// rather than returning nothing. The last known position is the honest answer in
-    /// that window: the reader has not scrolled, so it is also the right one.
+    /// The page start when the page fits on screen, otherwise the character under the top
+    /// edge of the viewport. Only answerable once WPF has laid the page out; until then the last
+    /// known position is the honest answer, since the reader has not moved.
     /// </remarks>
     private int VisiblePosition()
     {
@@ -1226,14 +1375,22 @@ public partial class ReaderView : UserControl
             return 0;
         }
 
-        if (!Canvas.IsMeasureValid || !Canvas.IsArrangeValid)
+        var pageStart = _pagination.OffsetOfPage(Math.Max(1, _page));
+        if (CanvasScroll.VerticalOffset < 1 || !Canvas.IsMeasureValid || !Canvas.IsArrangeValid)
         {
-            return _project?.Position ?? 0;
+            return _page > 0 ? pageStart : _project?.Position ?? 0;
         }
 
-        var y = CanvasScroll.VerticalOffset - Canvas.Margin.Top + 8;
-        var pointer = Canvas.GetPositionFromPoint(new Point(12, Math.Max(0, y)), snapToText: true);
-        return pointer is null ? _project?.Position ?? 0 : _document.OffsetOf(pointer);
+        try
+        {
+            var top = CanvasScroll.TranslatePoint(new Point(0, 0), Canvas);
+            var pointer = Canvas.GetPositionFromPoint(new Point(12, Math.Max(0, top.Y + 8)), snapToText: true);
+            return pointer is null ? pageStart : Math.Max(pageStart, _document.OffsetOf(pointer));
+        }
+        catch (InvalidOperationException)
+        {
+            return pageStart;
+        }
     }
 
     private void Canvas_ScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -1249,6 +1406,73 @@ public partial class ReaderView : UserControl
         // once the reader has stopped somewhere.
         _positionTimer.Stop();
         _positionTimer.Start();
+    }
+
+    /// <summary>
+    /// The wheel scrolls a tall page, and turns the page once it is pushed past either edge.
+    /// </summary>
+    /// <remarks>
+    /// A page that fits the window turns on one notch, like flicking a page. A page taller than
+    /// the window scrolls first; at its edge it takes a second push to turn, so the reader who
+    /// is still reading the last lines is not thrown onto the next page by the same gesture.
+    /// A short cool-down keeps a trackpad's momentum from turning five pages at once.
+    /// </remarks>
+    private void Canvas_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (_document is null || (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            return;
+        }
+
+        var down = e.Delta < 0;
+        var atBottom = CanvasScroll.VerticalOffset >= CanvasScroll.ScrollableHeight - 1;
+        var atTop = CanvasScroll.VerticalOffset <= 1;
+
+        if ((down && !atBottom) || (!down && !atTop))
+        {
+            _edgePushes = 0;
+            return;
+        }
+
+        e.Handled = true;
+        if (DateTime.UtcNow - _lastTurn < TimeSpan.FromMilliseconds(320))
+        {
+            return;
+        }
+
+        if (CanvasScroll.ScrollableHeight > 1 && ++_edgePushes < 2)
+        {
+            return;
+        }
+
+        if (down && _page < _pagination.PageCount)
+        {
+            TurnTo(_page + 1, fromEnd: false);
+        }
+        else if (!down && _page > 1)
+        {
+            TurnTo(_page - 1, fromEnd: true);
+        }
+    }
+
+    private void CanvasScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+        {
+            ApplySheetWidth();
+        }
+    }
+
+    /// <summary>
+    /// Sizes the sheet to the reader's measure, or to the window when the window is narrower.
+    /// </summary>
+    private void ApplySheetWidth()
+    {
+        var measure = _project?.Typography.ContentWidth ?? 720;
+        var padding = PageSheet.Padding.Left + PageSheet.Padding.Right;
+        var available = Math.Max(320, CanvasScroll.ActualWidth - 2 * SidePreviousButton.Width - 24);
+        var width = Math.Min(measure + padding, available);
+        PageFrame.Width = width;
     }
 
     private void SavePosition()
@@ -1282,8 +1506,6 @@ public partial class ReaderView : UserControl
         Controls.Type.SetTracked(ProgressText, $"{(int)Math.Round(fraction * 100)}%");
         ProgressFill.Width = 72 * fraction;
 
-        RenderPage(position);
-
         var block = BlockIndexAt(position) + 1;
         Controls.Type.SetTracked(
             LocationText,
@@ -1294,30 +1516,24 @@ public partial class ReaderView : UserControl
 
     /// <summary>Puts the current page in the toolbar without fighting the reader for the box.</summary>
     /// <remarks>
-    /// The box is left alone while it has focus. Scrolling raises this on every frame, and
-    /// overwriting a half-typed page number as someone types it is the classic way a jump-to
-    /// field becomes unusable.
+    /// The box is left alone while it has focus, except after a navigation the reader just
+    /// asked for — overwriting a half-typed page number is how a jump-to field becomes unusable.
     /// </remarks>
     private void RenderPage(int position, bool force = false)
     {
-        var page = _pagination.PageAt(position);
+        var page = _page > 0 ? _page : _pagination.PageAt(position);
 
-        // Plain Text, not Controls.Type tracking: tracking inserts a thin space between
-        // every character, which is right for a lettered eyebrow like «АБЗАЦ 4 ИЗ 12» and
-        // wrong for a bare number, where it spaces the digits of "367" apart.
+        // Plain Text, not Controls.Type tracking: tracking spaces the digits of "367" apart.
         PageCountText.Text = $"/ {_pagination.PageCount}";
 
         PreviousPageButton.IsEnabled = page > 1;
         NextPageButton.IsEnabled = page < _pagination.PageCount;
+        SidePreviousButton.IsEnabled = page > 1;
+        SideNextButton.IsEnabled = page < _pagination.PageCount;
 
-        // Recorded before the box is considered, because this is what the reader is on,
-        // and the arrows step from it whether or not the box happens to be showing it.
         var unchanged = page == _renderedPage;
         _renderedPage = page;
 
-        // The box is left alone while it has focus — except after a navigation the reader
-        // just asked for, which is the one case where what is in the box is certainly out of
-        // date and certainly not what they are typing.
         if (!force && (unchanged || PageBox.IsKeyboardFocusWithin))
         {
             return;
@@ -1326,28 +1542,20 @@ public partial class ReaderView : UserControl
         PageBox.Text = page.ToString();
     }
 
-    /// <summary>
-    /// The page the reader is on, as the interface currently states it.
-    /// </summary>
-    /// <remarks>
-    /// Read from what was last rendered rather than re-derived from the scroll offset. The
-    /// arrows used to re-derive it, which made a second press before the scroll settled read
-    /// the position from before the first press and go nowhere — clicking «next» twice
-    /// quickly advanced one page. The rendered page is updated by every scroll and by every
-    /// jump, so it tracks the reader without being subject to that race.
-    /// </remarks>
-    private int CurrentPage =>
-        _renderedPage > 0 ? _renderedPage : _pagination.PageAt(VisiblePosition());
+    /// <summary>The page the reader is on.</summary>
+    private int CurrentPage => _page > 0 ? _page : _pagination.PageAt(VisiblePosition());
 
     /// <summary>
-    /// Moves the reader to the first character of a page and records it as the position.
+    /// Moves the reader to a page and records its first character as the position.
     /// </summary>
     /// <remarks>
-    /// The position is saved rather than left to the scroll handler, because a jump is an
-    /// explicit statement about where the reader wants to be and should survive the
-    /// application closing a moment later.
+    /// Saved at once rather than left to the scroll handler, because a page turn is an explicit
+    /// statement about where the reader wants to be and should survive the application closing
+    /// a moment later.
     /// </remarks>
-    private void GoToPage(int page)
+    private void GoToPage(int page) => TurnTo(page, fromEnd: false, announce: true);
+
+    private void TurnTo(int page, bool fromEnd, bool announce = false)
     {
         if (_document is null || _project is null)
         {
@@ -1355,24 +1563,38 @@ public partial class ReaderView : UserControl
         }
 
         var clamped = Math.Clamp(page, 1, _pagination.PageCount);
+        _lastTurn = DateTime.UtcNow;
+        ShowPage(clamped, fromEnd: fromEnd);
+
         var offset = _pagination.OffsetOfPage(clamped);
-
-        GoToOffset(offset, lead: false);
-
         _project.Position = offset;
         _project.Progress = ReadingAnchorResolver.Fraction(offset, _document.Length);
+        _project.LastOpenedAt = DateTimeOffset.Now;
         SaveSettings();
 
-        RenderProgress(offset);
-        RenderPage(offset, force: true);
-        Announce(string.Format(Strings.Reader_PageOf, clamped, _pagination.PageCount));
+        if (announce)
+        {
+            Announce(string.Format(Strings.Reader_PageOf, clamped, _pagination.PageCount));
+        }
     }
 
     /// <summary>Turns back one page. Public because the shell binds a shortcut to it.</summary>
-    public void GoToPreviousPage() => GoToPage(CurrentPage - 1);
+    public void GoToPreviousPage()
+    {
+        if (CurrentPage > 1)
+        {
+            TurnTo(CurrentPage - 1, fromEnd: false, announce: false);
+        }
+    }
 
     /// <summary>Turns forward one page. Public because the shell binds a shortcut to it.</summary>
-    public void GoToNextPage() => GoToPage(CurrentPage + 1);
+    public void GoToNextPage()
+    {
+        if (CurrentPage < _pagination.PageCount)
+        {
+            TurnTo(CurrentPage + 1, fromEnd: false, announce: false);
+        }
+    }
 
     private void PreviousPage_Click(object sender, RoutedEventArgs e) => GoToPreviousPage();
 
@@ -1398,11 +1620,6 @@ public partial class ReaderView : UserControl
     /// <summary>
     /// Acts on whatever is in the page box, and puts the real page back when it is not a page.
     /// </summary>
-    /// <remarks>
-    /// Rejection is silent and self-correcting: the box returns to the page the reader is
-    /// actually on. An error message for "42x" would be telling someone off for a typo in a
-    /// field whose only possible content is a number.
-    /// </remarks>
     private void CommitPageBox()
     {
         if (_document is null)
@@ -1441,7 +1658,6 @@ public partial class ReaderView : UserControl
         {
             SpacingSlider.Value = typography.LineSpacing;
             WidthSlider.Value = typography.ContentWidth;
-            Canvas.MaxWidth = typography.ContentWidth;
             Controls.Type.SetTracked(FontSizeText, ((int)typography.FontSize).ToString());
         }
         finally
@@ -1486,36 +1702,19 @@ public partial class ReaderView : UserControl
 
         _project.Typography.ContentWidth = e.NewValue;
 
-        // Measure is the one setting that touches nothing but the canvas: the column is
-        // already a single column, so it only has to be told how wide to be.
-        Canvas.MaxWidth = e.NewValue;
+        // Measure touches nothing but the sheet: it only has to be told how wide to be,
+        // and only one page has to be laid out again.
+        ApplySheetWidth();
         SaveSettings();
     }
 
     /// <summary>
-    /// Re-sets the reader's typography on the book that is already open.
+    /// Re-sets the reader's typography on the page that is open.
     /// </summary>
     /// <remarks>
-    /// Type size, leading and measure are properties of the reader, not of the book.
-    /// This used to re-import the source file and rebuild the whole
-    /// <see cref="FlowDocument"/> for every press of «+» and every tick of the leading
-    /// slider — seconds of PDF parsing per click, on the dispatcher, with no
-    /// cancellation, so a handful of quick presses queued a handful of overlapping
-    /// rebuilds and the last one to finish won.
-    ///
-    /// Nothing about the document model depends on type size, so nothing is rebuilt.
-    /// <see cref="ReadingDocument.ApplyTypography"/> rewrites the metrics on the
-    /// existing blocks, which leaves every run, offset and painted mark in place, and
-    /// the reading position is a character offset that was never affected in the first
-    /// place — it only has to be turned back into a scroll offset once WPF has
-    /// re-laid the text out.
-    ///
-    /// The anchor is taken once for a run of changes rather than once per change. A
-    /// reader pressing «+» six times has not moved, so the character to come back to is
-    /// the same every time — and asking the layout where the viewport is while the
-    /// previous change is still being laid out is a question it cannot answer: the
-    /// document's text view throws until it has been re-validated. That is what turned
-    /// a fast sequence of presses into a crash.
+    /// Type size, leading and measure are properties of the reader, not of the book, and only
+    /// one page is rendered — so a change re-lays out that page and nothing else. The page stays
+    /// the same page: its division is a function of the text, not of the type.
     /// </remarks>
     private void ApplyTypography()
     {
@@ -1524,39 +1723,9 @@ public partial class ReaderView : UserControl
             return;
         }
 
-        var document = _document;
-        _typographyAnchor ??= VisiblePosition();
-
-        document.ApplyTypography(_project.Typography);
-        Canvas.MaxWidth = _project.Typography.ContentWidth;
+        _document.ApplyTypography(_project.Typography);
         ApplyComfort();
-
-        // One restore per run of changes, queued behind the layout the last of them
-        // causes. The document is re-checked rather than trusted: the reader can close
-        // the book inside that beat, and a continuation that assumes the page it was
-        // queued from is still there is the whole family of bug this pass removes.
-        if (!_typographyRestorePending)
-        {
-            _typographyRestorePending = true;
-
-            Dispatcher.BeginInvoke(
-                System.Windows.Threading.DispatcherPriority.Loaded,
-                new Action(() =>
-                {
-                    _typographyRestorePending = false;
-
-                    var anchor = _typographyAnchor;
-                    _typographyAnchor = null;
-
-                    if (anchor is null || !ReferenceEquals(_document, document))
-                    {
-                        return;
-                    }
-
-                    GoToOffset(Math.Min(anchor.Value, document.Length));
-                }));
-        }
-
+        ApplySheetWidth();
         SaveSettings();
     }
 
@@ -1642,18 +1811,19 @@ public partial class ReaderView : UserControl
 
         menu.Items.Clear();
 
+        // «Выделить» does what the toolbar button does — paints at once in the current
+        // colour. It used to be a parent of four colour items, but the menu style has no
+        // submenu, so the click opened nothing and nothing was highlighted.
         var highlight = new MenuItem
         {
             Header = Strings.Reader_Highlight,
             IsEnabled = hasSelection,
-            Style = TryFindResource("WlMenuItem") as Style
+            Style = TryFindResource("WlMenuItem") as Style,
+            Icon = Swatch(_highlightTint)
         };
-
-        highlight.Items.Add(TintItem(Strings.Reader_TintAmber, HighlightTint.Amber, selection));
-        highlight.Items.Add(TintItem(Strings.Reader_TintSage, HighlightTint.Sage, selection));
-        highlight.Items.Add(TintItem(Strings.Reader_TintCoral, HighlightTint.Coral, selection));
-        highlight.Items.Add(TintItem(Strings.Reader_TintNeutral, HighlightTint.Neutral, selection));
+        highlight.Click += (_, _) => AddHighlight(_highlightTint, selection);
         menu.Items.Add(highlight);
+        menu.Items.Add(TintRow(selection, hasSelection, menu));
 
         menu.Items.Add(Action(Strings.Reader_AddAnnotation, hasSelection, () => AddAnnotation(selection)));
         menu.Items.Add(Action(Strings.Reader_CreateCard, hasSelection, () => CreateCard(selection, useAi: false)));
@@ -1702,24 +1872,73 @@ public partial class ReaderView : UserControl
         }
     }
 
+    private System.Windows.Shapes.Rectangle Swatch(HighlightTint tint, double size = 10) => new()
+    {
+        Width = size,
+        Height = size,
+        RadiusX = 2,
+        RadiusY = 2,
+        Fill = TintDot(tint)
+    };
+
+    /// <summary>A colour choice: makes it the current colour and paints the selection with it.</summary>
     private MenuItem TintItem(string header, HighlightTint tint, ReaderSelection? selection)
     {
         var item = new MenuItem
         {
             Header = header,
             Style = TryFindResource("WlMenuItem") as Style,
-            Icon = new System.Windows.Shapes.Rectangle
-            {
-                Width = 10,
-                Height = 10,
-                RadiusX = 2,
-                RadiusY = 2,
-                Fill = TintDot(tint)
-            }
+            Icon = Swatch(tint),
+            FontWeight = tint == _highlightTint ? FontWeights.SemiBold : FontWeights.Normal
         };
 
-        item.Click += (_, _) => AddHighlight(tint, selection);
+        item.Click += (_, _) =>
+        {
+            SetHighlightTint(tint);
+            if (selection is not null) AddHighlight(tint, selection);
+        };
         return item;
+    }
+
+    /// <summary>The four colours in one row of the context menu, the current one ringed.</summary>
+    private MenuItem TintRow(ReaderSelection? selection, bool enabled, ContextMenu menu)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (header, tint) in TintChoices())
+        {
+            var swatch = new Border
+            {
+                Width = 24,
+                Height = 24,
+                Margin = new Thickness(0, 0, 6, 0),
+                CornerRadius = new CornerRadius(5),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = header,
+                Background = System.Windows.Media.Brushes.Transparent,
+                BorderBrush = tint == _highlightTint ? (Brush)FindResource("WlText") : System.Windows.Media.Brushes.Transparent,
+                BorderThickness = new Thickness(1.5),
+                Child = Swatch(tint, 14),
+                IsEnabled = enabled,
+                Opacity = enabled ? 1 : 0.4
+            };
+            System.Windows.Automation.AutomationProperties.SetName(swatch, header);
+            swatch.MouseLeftButtonUp += (_, args) =>
+            {
+                args.Handled = true;
+                menu.IsOpen = false;
+                SetHighlightTint(tint);
+                AddHighlight(tint, selection);
+            };
+            row.Children.Add(swatch);
+        }
+
+        return new MenuItem
+        {
+            Header = row,
+            StaysOpenOnClick = true,
+            Style = TryFindResource("WlMenuItem") as Style,
+            Focusable = false
+        };
     }
 
     private MenuItem Action(string header, bool enabled, Action action)
@@ -1758,8 +1977,8 @@ public partial class ReaderView : UserControl
 
         _announceTimer.Stop();
         _loadCancellation?.Cancel();
-        _typographyAnchor = null;
         _document = null;
+        _page = 0;
         Canvas.Document = new FlowDocument();
 
         // Emptied rather than replaced: the menu object stays, because a RichTextBox

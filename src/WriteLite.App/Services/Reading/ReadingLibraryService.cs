@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using WriteLite.Services.Storage;
 
 namespace WriteLite.Services.Reading;
@@ -266,11 +266,303 @@ public sealed class ReadingLibraryService : IDisposable
 
         lock (_gate)
         {
+            foreach (var removed in _library.Projects.Where(project => project.Id == projectId && project.IsBundled))
+            {
+                if (!_library.DismissedBundled.Contains(removed.BundledId!))
+                {
+                    _library.DismissedBundled.Add(removed.BundledId!);
+                }
+            }
+
             _library.Projects.RemoveAll(project => project.Id == projectId);
         }
 
         WriteIndex();
         Changed?.Invoke();
+    }
+
+    // ── Folders ──────────────────────────────────────────────────────────────
+
+    /// <summary>The folder bundled classics are filed in.</summary>
+    public const string RecommendationsFolder = "Рекомендации";
+
+    /// <summary>
+    /// Every folder, in display order: «Рекомендации» first when it holds anything, then the
+    /// reader's folders in the order they were made, then any folder a book names that the list
+    /// lost (an older library file).
+    /// </summary>
+    public IReadOnlyList<string> Folders
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var result = new List<string>();
+                if (_library.Projects.Any(project => project.Folder == RecommendationsFolder)
+                    || _library.Folders.Contains(RecommendationsFolder))
+                {
+                    result.Add(RecommendationsFolder);
+                }
+
+                foreach (var folder in _library.Folders.Concat(_library.Projects.Select(project => project.Folder)))
+                {
+                    if (!string.IsNullOrWhiteSpace(folder) && !result.Contains(folder!))
+                    {
+                        result.Add(folder!);
+                    }
+                }
+
+                return result;
+            }
+        }
+    }
+
+    /// <summary>Makes an empty folder. Returns the name actually used, or null when it already exists.</summary>
+    public string? CreateFolder(string name)
+    {
+        var clean = CleanFolder(name);
+        if (clean is null)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            if (Folders.Contains(clean, StringComparer.CurrentCultureIgnoreCase))
+            {
+                return null;
+            }
+
+            _library.Folders.Add(clean);
+        }
+
+        WriteIndex();
+        Changed?.Invoke();
+        return clean;
+    }
+
+    /// <summary>Renames a folder and moves every book in it along.</summary>
+    public bool RenameFolder(string folder, string name)
+    {
+        var clean = CleanFolder(name);
+        if (clean is null || string.Equals(clean, folder, StringComparison.CurrentCulture))
+        {
+            return false;
+        }
+
+        List<string> ids;
+        lock (_gate)
+        {
+            if (Folders.Contains(clean, StringComparer.CurrentCultureIgnoreCase))
+            {
+                return false;
+            }
+
+            var index = _library.Folders.IndexOf(folder);
+            if (index >= 0)
+            {
+                _library.Folders[index] = clean;
+            }
+            else
+            {
+                _library.Folders.Add(clean);
+            }
+
+            ids = _library.Projects.Where(project => project.Folder == folder).Select(project => project.Id).ToList();
+        }
+
+        foreach (var id in ids)
+        {
+            MoveToFolder(id, clean);
+        }
+
+        WriteIndex();
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>Removes a folder. The books in it stay in the library, outside any folder.</summary>
+    public void DeleteFolder(string folder)
+    {
+        List<string> ids;
+        lock (_gate)
+        {
+            _library.Folders.Remove(folder);
+            ids = _library.Projects.Where(project => project.Folder == folder).Select(project => project.Id).ToList();
+        }
+
+        foreach (var id in ids)
+        {
+            MoveToFolder(id, null);
+        }
+
+        WriteIndex();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Files a book in a folder, or takes it out of any folder when <paramref name="folder"/> is null.</summary>
+    public void MoveToFolder(string projectId, string? folder)
+    {
+        if (Load(projectId) is not { } project)
+        {
+            return;
+        }
+
+        var clean = folder is null ? null : CleanFolder(folder);
+        if (clean is not null)
+        {
+            lock (_gate)
+            {
+                if (clean != RecommendationsFolder && !_library.Folders.Contains(clean))
+                {
+                    _library.Folders.Add(clean);
+                }
+            }
+        }
+
+        project.Folder = clean;
+        Save(project);
+    }
+
+    private static string? CleanFolder(string? name)
+    {
+        var clean = System.Text.RegularExpressions.Regex.Replace(name ?? string.Empty, @"\s+", " ").Trim();
+        return clean.Length == 0 ? null : clean.Length > 60 ? clean[..60] : clean;
+    }
+
+    // ── Bundled classics ─────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Puts the classics that ship with the application on the shelf, in «Рекомендации».
+    /// </summary>
+    /// <remarks>
+    /// Run at every start and cheap when there is nothing to do. A classic the reader removed is
+    /// remembered and stays removed; one whose files moved (a reinstall to another folder) has
+    /// its path refreshed rather than gaining a second, empty project.
+    /// </remarks>
+    public int SeedBundled(string booksRoot)
+    {
+        var catalogPath = Path.Combine(booksRoot, "catalog.json");
+        if (!File.Exists(catalogPath))
+        {
+            return 0;
+        }
+
+        BundledCatalog? catalog;
+        try
+        {
+            catalog = System.Text.Json.JsonSerializer.Deserialize<BundledCatalog>(
+                File.ReadAllText(catalogPath),
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            CompatibilityLogger.Technical("reading-bundled-catalog-failed", exception);
+            return 0;
+        }
+
+        if (catalog?.Books is not { Count: > 0 } books)
+        {
+            return 0;
+        }
+
+        var folder = string.IsNullOrWhiteSpace(catalog.Folder) ? RecommendationsFolder : catalog.Folder!;
+        var added = 0;
+        var order = 0;
+
+        foreach (var book in books)
+        {
+            order++;
+            if (string.IsNullOrWhiteSpace(book.Id) || string.IsNullOrWhiteSpace(book.File))
+            {
+                continue;
+            }
+
+            var path = Path.GetFullPath(Path.Combine(booksRoot, book.File));
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            ReadingProjectSummary? existing;
+            bool dismissed;
+            lock (_gate)
+            {
+                existing = _library.Projects.FirstOrDefault(project => project.BundledId == book.Id);
+                dismissed = _library.DismissedBundled.Contains(book.Id);
+            }
+
+            if (existing is not null)
+            {
+                if (!string.Equals(existing.SourcePath, path, StringComparison.OrdinalIgnoreCase) && Load(existing.Id) is { } moved)
+                {
+                    moved.SourcePath = path;
+                    moved.SourceFileName = Path.GetFileName(path);
+                    Save(moved);
+                }
+
+                continue;
+            }
+
+            if (dismissed)
+            {
+                continue;
+            }
+
+            // Never opened, so they sort after the reader's own books, in catalogue order.
+            var stamp = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero).AddMinutes(books.Count - order);
+            Save(new ReadingProject
+            {
+                Title = book.Title ?? Path.GetFileNameWithoutExtension(path),
+                Author = book.Author,
+                SourcePath = path,
+                SourceFileName = Path.GetFileName(path),
+                SourceLength = new FileInfo(path).Length,
+                SourceFormat = "КЛАССИКА",
+                Fingerprint = "bundled-" + book.Id,
+                BundledId = book.Id,
+                Folder = folder,
+                CreatedAt = stamp,
+                LastOpenedAt = stamp
+            });
+
+            added++;
+        }
+
+        return added;
+    }
+
+    /// <summary>Brings back every bundled classic the reader removed.</summary>
+    public void RestoreBundled(string booksRoot)
+    {
+        lock (_gate)
+        {
+            _library.DismissedBundled.Clear();
+        }
+
+        SeedBundled(booksRoot);
+        WriteIndex();
+        Changed?.Invoke();
+    }
+
+    private sealed class BundledCatalog
+    {
+        public string? Folder { get; set; }
+
+        public List<BundledBook>? Books { get; set; }
+    }
+
+    private sealed class BundledBook
+    {
+        public string? Id { get; set; }
+
+        public string? Author { get; set; }
+
+        public string? Title { get; set; }
+
+        public string? Year { get; set; }
+
+        public string? File { get; set; }
     }
 
     public void Rename(string projectId, string title)
@@ -315,7 +607,9 @@ public sealed class ReadingLibraryService : IDisposable
             snapshot = new ReadingLibraryDocument
             {
                 SchemaVersion = ReadingLibraryDocument.CurrentSchemaVersion,
-                Projects = _library.Projects.ToList()
+                Projects = _library.Projects.ToList(),
+                Folders = _library.Folders.ToList(),
+                DismissedBundled = _library.DismissedBundled.ToList()
             };
         }
 

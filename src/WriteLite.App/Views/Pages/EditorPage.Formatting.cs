@@ -60,6 +60,34 @@ public partial class EditorPage
     private int _zoomIndex = 3;
     private bool _suppressFormattingSync;
 
+    /// <summary>
+    /// The entry in the font list that a run's family corresponds to.
+    /// </summary>
+    /// <remarks>
+    /// A run's family is often a fallback chain such as «Segoe UI Variable Text, Segoe UI»,
+    /// which is never an item of the list, so the box used to show nothing at all. The
+    /// first name in the chain that the list holds is what is actually drawing the text.
+    /// </remarks>
+    private string? ResolveListedFamily(string source)
+    {
+        if (FontFamilyBox.ItemsSource is not IEnumerable<string> listed)
+        {
+            return null;
+        }
+
+        var names = listed as IList<string> ?? listed.ToList();
+        foreach (var part in source.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var match = names.FirstOrDefault(name => string.Equals(name, part, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                return match;
+            }
+        }
+
+        return null;
+    }
+
     private void InitialiseFormattingControls()
     {
         // System families, filtered to ones that can actually render Cyrillic: a
@@ -809,7 +837,7 @@ public partial class EditorPage
 
             if (selection.GetPropertyValue(TextElement.FontFamilyProperty) is FontFamily family)
             {
-                FontFamilyBox.SelectedItem = family.Source;
+                FontFamilyBox.SelectedItem = ResolveListedFamily(family.Source);
             }
 
             if (selection.GetPropertyValue(TextElement.FontSizeProperty) is double pixels)

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using WriteLite.Resources;
@@ -80,11 +80,11 @@ public partial class DiagnosticsPage : UserControl
         try
         {
             Clipboard.SetText(_service.BuildCopyableReport(_last));
-            MessageBox.Show(Strings.Diag_ReportCopied, Strings.Nav_Diagnostics);
+            Notice.Show(this, Strings.Diag_ReportCopied, NoticeKind.Success);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(Strings.Diag_CopyFailed, Strings.Nav_Diagnostics);
+            Notice.Show(this, Strings.Diag_CopyFailed, NoticeKind.Warning);
             _ = ex;
         }
     }
@@ -103,7 +103,7 @@ public partial class DiagnosticsPage : UserControl
         }
         catch
         {
-            MessageBox.Show(Strings.Diag_OpenLogsFailed, Strings.Nav_Diagnostics);
+            Notice.Show(this, Strings.Diag_OpenLogsFailed, NoticeKind.Warning);
         }
     }
 
@@ -116,8 +116,7 @@ public partial class DiagnosticsPage : UserControl
 
         var ok = await _restartEngine();
         Refresh();
-        MessageBox.Show(
-            ok ? Strings.Diag_RestartSucceeded : Strings.Diag_RestartFailed,
-            Strings.Nav_Diagnostics);
+        Notice.Show(this, ok ? Strings.Diag_RestartSucceeded : Strings.Diag_RestartFailed,
+            ok ? NoticeKind.Success : NoticeKind.Warning);
     }
 }

@@ -95,7 +95,7 @@
                             Click="PreviousPage_Click" ToolTip="{x:Static res:Strings.Reader_PreviousPageTooltip}"
                             AutomationProperties.Name="{x:Static res:Strings.Reader_PreviousPageAutomation}" />
                     <TextBox x:Name="PageBox" Style="{DynamicResource WlSmallInput}"
-                             Width="46" Margin="6,0,0,0" VerticalAlignment="Center"
+                             Width="56" Margin="6,0,0,0" VerticalAlignment="Center"
                              TextAlignment="Center"
                              KeyDown="PageBox_KeyDown"
                              LostFocus="PageBox_LostFocus"
@@ -111,6 +111,9 @@
 
                     <Border Style="{DynamicResource WlToolbarRule}" Margin="10,0" />
 
+                    <!-- «Выделить» and its colour. The same action and the same colour as
+                         «Выделить» in the text's context menu: one choice, made in either
+                         place, used by both. -->
                     <Button x:Name="HighlightButton" Style="{DynamicResource WlToolbarButton}"
                             Click="Highlight_Click" ToolTip="{x:Static res:Strings.Reader_HighlightTooltip}"
                             AutomationProperties.Name="{x:Static res:Strings.Reader_Highlight}">
@@ -119,7 +122,16 @@
                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                   VerticalAlignment="Center" />
                             <TextBlock Text="{x:Static res:Strings.Reader_Highlight}" Margin="7,0,0,0" VerticalAlignment="Center" />
+                            <Rectangle x:Name="HighlightSwatch" Width="10" Height="10" RadiusX="2" RadiusY="2"
+                                       Margin="8,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
+                    </Button>
+                    <Button x:Name="HighlightColourButton" Style="{DynamicResource WlToolbarButton}"
+                            Padding="4,0" MinWidth="0" Margin="-4,0,0,0"
+                            Click="HighlightColour_Click" ToolTip="{x:Static res:Strings.Reader_HighlightColour}"
+                            AutomationProperties.Name="{x:Static res:Strings.Reader_HighlightColour}">
+                        <Path Style="{DynamicResource WlIconSm}" Width="10" Height="10" Data="{DynamicResource WlIconChevronDown}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     </Button>
 
                     <Button x:Name="AnnotateButton" Style="{DynamicResource WlToolbarButton}"
@@ -249,21 +261,67 @@
                 </StackPanel>
             </Border>
 
+            <!-- The page. One page of the book is rendered at a time (see ReadingDocument),
+                 set on a sheet with a running head and a folio the way a printed book is,
+                 so the page number lives inside the book as well as in the toolbar. -->
             <ScrollViewer x:Name="CanvasScroll"
                           Grid.Column="0"
                           Style="{DynamicResource WlScrollViewer}"
                           Padding="0"
                           ScrollChanged="Canvas_ScrollChanged"
+                          PreviewMouseWheel="Canvas_PreviewMouseWheel"
+                          SizeChanged="CanvasScroll_SizeChanged"
                           Margin="0">
                 <Grid>
-                    <RichTextBox x:Name="Canvas"
-                                 Style="{DynamicResource WlReadingCanvas}"
-                                 Margin="48,40,48,80"
-                                 MaxWidth="720"
-                                 HorizontalAlignment="Center"
-                                 ContextMenuOpening="Canvas_ContextMenuOpening"
-                                 MouseDoubleClick="Canvas_MouseDoubleClick"
-                                 AutomationProperties.Name="{x:Static res:Strings.Reader_BookTextAutomation}" />
+                    <Grid x:Name="PageFrame" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,26">
+                        <!-- The shadow is drawn by a blank twin behind the sheet: an effect on
+                             the sheet itself would render the text through a bitmap and blur it. -->
+                        <Border x:Name="PageShadow" CornerRadius="3" Background="{DynamicResource WlSurface}">
+                            <Border.Effect>
+                                <DropShadowEffect x:Name="PageShadowEffect" BlurRadius="28" ShadowDepth="6" Direction="270" Opacity="0.35" Color="Black" />
+                            </Border.Effect>
+                        </Border>
+                        <Border x:Name="PageSheet" CornerRadius="3" Padding="56,24,56,18"
+                                Background="{DynamicResource WlSurface}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <!-- Running head: the book on the left, the chapter on the right. -->
+                                <Grid x:Name="RunningHead" Grid.Row="0" Margin="0,0,0,16" Opacity="0.55">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="RunningTitle" FontSize="11" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Bottom" Margin="0,0,16,6" />
+                                    <TextBlock x:Name="RunningChapter" Grid.Column="1" FontSize="11" FontStyle="Italic"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="320"
+                                               VerticalAlignment="Bottom" Margin="0,0,0,6" />
+                                    <Border x:Name="RunningRule" Grid.ColumnSpan="2" Height="1" VerticalAlignment="Bottom" Opacity="0.5" />
+                                </Grid>
+
+                                <RichTextBox x:Name="Canvas"
+                                             Grid.Row="1"
+                                             Style="{DynamicResource WlReadingCanvas}"
+                                             Margin="0"
+                                             MinHeight="200"
+                                             ContextMenuOpening="Canvas_ContextMenuOpening"
+                                             MouseDoubleClick="Canvas_MouseDoubleClick"
+                                             AutomationProperties.Name="{x:Static res:Strings.Reader_BookTextAutomation}" />
+
+                                <!-- Folio: the page number, centred under the text. -->
+                                <StackPanel x:Name="Folio" Grid.Row="2" HorizontalAlignment="Center" Margin="0,18,0,0">
+                                    <TextBlock x:Name="FolioText" FontSize="14" HorizontalAlignment="Center"
+                                               FontFamily="Georgia, Cambria, Times New Roman" />
+                                    <TextBlock x:Name="FolioOf" FontSize="10" HorizontalAlignment="Center" Margin="0,3,0,0" Opacity="0.55" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
 
                     <StackPanel x:Name="LoadingState"
                                 HorizontalAlignment="Center"
@@ -297,6 +355,14 @@
                     </StackPanel>
                 </Grid>
             </ScrollViewer>
+
+            <!-- Page-turn zones at the sides of the page: wide, quiet, and only visible on hover. -->
+            <Button x:Name="SidePreviousButton" Grid.Column="0" Style="{DynamicResource WlPageTurnButton}"
+                    HorizontalAlignment="Left" Click="PreviousPage_Click" Content="‹"
+                    ToolTip="Предыдущая страница (←)" AutomationProperties.Name="Предыдущая страница" />
+            <Button x:Name="SideNextButton" Grid.Column="0" Style="{DynamicResource WlPageTurnButton}"
+                    HorizontalAlignment="Right" Margin="0,0,14,0" Click="NextPage_Click" Content="›"
+                    ToolTip="Следующая страница (→)" AutomationProperties.Name="Следующая страница" />
 
             <!-- ── Marks panel ────────────────────────────────────────────── -->
             <Border x:Name="Panel"

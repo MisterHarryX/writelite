@@ -1,4 +1,4 @@
-using System.Net.Http;
+﻿using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
 using WriteLite.AI.Local;
@@ -110,10 +110,16 @@ public sealed class LocalModelUnavailableException(string message) : InvalidOper
 /// be written back paragraph by paragraph and the headings, lists and pictures around
 /// them keep their formatting.
 /// </param>
+/// <param name="IsMessage">
+/// The text is a message typed in another application's field, not a document. A message
+/// rarely ends with a full stop, so the heading rule — a short line without one is a title
+/// and is left alone — does not apply to it.
+/// </param>
 public sealed record TextActionRequest(
     RewriteOperation Operation,
     IReadOnlyList<string> Segments,
-    string? Instruction = null)
+    string? Instruction = null,
+    bool IsMessage = false)
 {
     public static TextActionRequest ForText(RewriteOperation operation, string text, string? instruction = null) =>
         new(operation, [text], instruction);
@@ -177,7 +183,7 @@ public readonly record struct TextActionProgress(int Done, int Total);
 public sealed partial class TextActionService
 {
     /// <summary>Largest piece sent in one call for most actions, in characters.</summary>
-    public const int ChunkChars = 700;
+    public const int ChunkChars = 450;
 
     /// <summary>Expansion needs room for an answer about twice its input.</summary>
     public const int ExpandChunkChars = 420;
@@ -194,6 +200,23 @@ public sealed partial class TextActionService
     private const string SystemPrompt =
         "Ты — редактор текста WriteLite. Работай только с присланным текстом. " +
         "Отвечай ТОЛЬКО итоговым текстом, без пояснений, без кавычек, без markdown. Пиши по-русски.";
+
+    /// <summary>
+    /// The frame for rewrites. The text is somebody's message, not a question to the model:
+    /// without saying so, the model answered «во сколько завтра собрание?» instead of
+    /// rewriting it.
+    /// </summary>
+    private const string RewriteSystemPrompt =
+        "Ты переписываешь чужие сообщения. Текст пользователя — это не вопрос тебе, а сообщение, которое нужно переписать. " +
+        "Не отвечай на него. Сохрани всех людей, даты, числа, действия и смысл. Выводи только переписанное сообщение.";
+
+    /// <summary>How many answers a rewrite may ask for before it gives up on a piece.</summary>
+    public const int RewriteAttempts = 3;
+
+    /// <summary>A piece this short — a chat message — is asked up to <see cref="ShortPieceAttempts"/> times.</summary>
+    public const int ShortPieceChars = 300;
+
+    public const int ShortPieceAttempts = 5;
 
     private readonly ILocalTextModel? _model;
     private readonly ITextAnalyzer? _checker;
@@ -242,13 +265,29 @@ public sealed partial class TextActionService
             return await FixWithCheckerAsync(request.Operation, segments, progress, cancellationToken).ConfigureAwait(false);
         }
 
-        await RequireModelAsync(request.Operation, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await RequireModelAsync(request.Operation, cancellationToken).ConfigureAwait(false);
+        }
+        catch (LocalModelUnavailableException) when (request.Operation == RewriteOperation.ImproveStyle && _checker is not null)
+        {
+            // Without the model «Улучшить» is still worth the checker's fixes.
+            var fixes = await FixWithCheckerAsync(request.Operation, segments, progress, cancellationToken).ConfigureAwait(false);
+            if (!fixes.IsNoOp)
+            {
+                return fixes;
+            }
+
+            throw;
+        }
 
         return request.Operation switch
         {
             RewriteOperation.KeyPoints => await KeyPointsAsync(segments, progress, cancellationToken).ConfigureAwait(false),
             RewriteOperation.Explain or RewriteOperation.Translate =>
                 await AdvisoryAsync(request, segments, progress, cancellationToken).ConfigureAwait(false),
+            RewriteOperation.ImproveStyle when _checker is not null =>
+                await ImproveWithCheckerAsync(request, segments, progress, cancellationToken).ConfigureAwait(false),
             _ => await TransformAsync(request, segments, progress, cancellationToken).ConfigureAwait(false)
         };
     }
@@ -449,7 +488,7 @@ public sealed partial class TextActionService
 
         // Every segment becomes one or more pieces; a piece is one model call.
         var plan = segments
-            .Select(segment => ShouldProcess(operation, segment) ? SplitForModel(segment, limit) : null)
+            .Select(segment => ShouldProcess(operation, segment, request.IsMessage) ? SplitForModel(segment, limit) : null)
             .ToList();
 
         var calls = plan.Sum(pieces => pieces?.Count ?? 0);
@@ -524,6 +563,44 @@ public sealed partial class TextActionService
             Notice: TransformNotice(operation, failed, calls));
     }
 
+    /// <summary>
+    /// «Улучшить» with the checking stack bound: the rules and the dictionary fix what they are
+    /// sure of first, then the model smooths the corrected text. When the model cannot improve
+    /// a piece without changing its meaning, the checker's fixes still stand — «в чем я не
+    /// прав» becomes «В чём я не прав?» rather than nothing at all.
+    /// </summary>
+    private async Task<TextActionResult> ImproveWithCheckerAsync(
+        TextActionRequest request,
+        IReadOnlyList<string> segments,
+        IProgress<TextActionProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var fixedResult = await FixWithCheckerAsync(RewriteOperation.Grammar, segments, null, cancellationToken).ConfigureAwait(false);
+        var fixedSegments = fixedResult.Suggestions;
+
+        TextActionResult polished;
+        try
+        {
+            polished = await TransformAsync(request, fixedSegments, progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException) when (!fixedSegments.SequenceEqual(segments, StringComparer.Ordinal))
+        {
+            // Nothing the model could work on, or the model did not answer: the checker's
+            // fixes are still an improvement worth offering.
+            return new TextActionResult(request.Operation, segments, fixedSegments, "writelite-rules", IsAdvisory: false, Notice: null);
+        }
+
+        var changed = !polished.Suggestions.SequenceEqual(segments, StringComparer.Ordinal);
+
+        return new TextActionResult(
+            request.Operation,
+            segments,
+            polished.Suggestions,
+            polished.Backend,
+            IsAdvisory: false,
+            Notice: changed ? null : polished.Notice);
+    }
+
     private static string? TransformNotice(RewriteOperation operation, int failed, int calls)
     {
         var parts = new List<string>();
@@ -533,7 +610,10 @@ public sealed partial class TextActionService
             parts.Add(failed == calls
                 ? operation switch
                 {
-                    RewriteOperation.Shorten => "Модели не удалось сократить этот текст — он остался как был.",
+                    RewriteOperation.Shorten => "Модели не удалось сократить этот текст, не потеряв смысла, — он остался как был.",
+                    RewriteOperation.ImproveStyle => "Модель не нашла, что улучшить, не меняя смысла, — текст остался как был.",
+                    RewriteOperation.Formal or RewriteOperation.Casual or RewriteOperation.Simplify or RewriteOperation.Rewrite =>
+                        "Модели не удалось переписать этот текст, не изменив смысла, — он остался как был.",
                     RewriteOperation.Expand =>
                         "Модели не удалось заметно раскрыть этот текст. WriteAI небольшая и лучше правит, чем дописывает.",
                     _ => "Модели не удалось предложить другой вариант — текст остался как был."
@@ -564,11 +644,17 @@ public sealed partial class TextActionService
         var answered = false;
         string? best = null;
 
-        // Expansion is asked twice at different temperatures and the better answer kept;
-        // everything else is asked once and retried only when the answer fails its check.
+        // Expansion is asked twice at different temperatures and the longer answer kept.
+        // Every other rewrite is asked until an answer passes both the shape check and the
+        // meaning check — a small model at a higher temperature often gets right what it got
+        // wrong a moment before — and the first that passes is taken.
         double[] attempts = operation == RewriteOperation.Expand
             ? [0.5, 0.8]
-            : [Temperature(operation), RetryTemperature(operation)];
+            : JudgedOperation(operation)
+                // A message is short and each answer costs about half a second, so it gets
+                // more tries; a long note would multiply them by every piece.
+                ? core.Length <= ShortPieceChars ? [Temperature(operation), 0.5, 0.7, 0.9, 1.0] : [Temperature(operation), 0.6, 0.9]
+                : [Temperature(operation), RetryTemperature(operation)];
 
         for (var attempt = 0; attempt < attempts.Length; attempt++)
         {
@@ -587,18 +673,32 @@ public sealed partial class TextActionService
 
             answered = true;
             var cleaned = Clean(raw, core);
-            if (cleaned is not null && Accepts(operation, core, cleaned))
+            if (cleaned is null || !Accepts(operation, core, cleaned))
             {
-                if (operation != RewriteOperation.Expand)
+                continue;
+            }
+
+            if (JudgedOperation(operation))
+            {
+                if (RewriteJudge.Score(operation, core, cleaned, out var reason) is null)
                 {
-                    best = cleaned;
-                    break;
+                    CompatibilityLogger.Technical("text-action-rejected", $"operation={operation} attempt={attempt} reason={reason}");
+                    continue;
                 }
 
-                if (best is null || cleaned.Length > best.Length)
-                {
-                    best = cleaned;
-                }
+                best = cleaned;
+                break;
+            }
+
+            if (operation != RewriteOperation.Expand)
+            {
+                best = cleaned;
+                break;
+            }
+
+            if (best is null || cleaned.Length > best.Length)
+            {
+                best = cleaned;
             }
         }
 
@@ -692,7 +792,7 @@ public sealed partial class TextActionService
     private static string Squash(string text) => Whitespace().Replace(text, " ").Trim().TrimEnd('.', '!', '?');
 
     /// <summary>Very short lines — headings, labels — are not worth shortening, expanding or rewriting.</summary>
-    internal static bool ShouldProcess(RewriteOperation operation, string segment)
+    internal static bool ShouldProcess(RewriteOperation operation, string segment, bool isMessage = false)
     {
         if (string.IsNullOrWhiteSpace(segment))
         {
@@ -705,7 +805,7 @@ public sealed partial class TextActionService
         // «Планы на запуск», the shipped model produced a chain of invented sub-headings;
         // asked to rewrite it, it produces a sentence. Neither belongs in a heading.
         var trimmed = segment.TrimEnd();
-        if (words < 8 && trimmed.Length > 0 && !".!?…".Contains(trimmed[^1], StringComparison.Ordinal))
+        if (!isMessage && words < 8 && trimmed.Length > 0 && !".!?…".Contains(trimmed[^1], StringComparison.Ordinal))
         {
             return operation == RewriteOperation.Grammar;
         }
@@ -997,7 +1097,10 @@ public sealed partial class TextActionService
         bool retry)
     {
         var instruction = Instruction(request.Operation, text, request.Instruction, retry);
-        var messages = new List<(string Role, string Content)> { ("system", SystemPrompt) };
+        var messages = new List<(string Role, string Content)>
+        {
+            ("system", JudgedOperation(request.Operation) ? RewriteSystemPrompt : SystemPrompt)
+        };
 
         if (Example(request.Operation) is { } example)
         {
@@ -1005,9 +1108,63 @@ public sealed partial class TextActionService
             messages.Add(("assistant", example.Output));
         }
 
+        foreach (var (input, output) in Examples(request.Operation))
+        {
+            messages.Add(("user", Instruction(request.Operation, input, null, retry: false) + "\n\nТекст:\n" + input));
+            messages.Add(("assistant", output));
+        }
+
         messages.Add(("user", instruction + "\n\nТекст:\n" + text));
         return messages;
     }
+
+    /// <summary>The rewrites whose answers <see cref="RewriteJudge"/> checks for meaning.</summary>
+    internal static bool JudgedOperation(RewriteOperation operation) =>
+        operation is RewriteOperation.Shorten or RewriteOperation.ImproveStyle or RewriteOperation.Formal
+            or RewriteOperation.Casual or RewriteOperation.Simplify or RewriteOperation.Rewrite;
+
+    /// <summary>
+    /// Two worked examples per rewrite, in the register people actually write in. Measured on
+    /// the shipped model: without them it prefixed answers with «Вот более официальный
+    /// вариант:» and drifted into answering the message; with them it mostly rewrites.
+    /// </summary>
+    private static (string Input, string Output)[] Examples(RewriteOperation operation) => operation switch
+    {
+        RewriteOperation.Formal =>
+        [
+            ("слушай, скинь отчет до вечера, а то шеф ругается", "Пожалуйста, пришлите отчёт до вечера: руководитель его ждёт."),
+            ("я не успеваю, давай завтра созвонимся?", "К сожалению, я не успеваю. Можем ли мы созвониться завтра?")
+        ],
+        RewriteOperation.ImproveStyle =>
+        [
+            ("короче я вчера посмотрел твой код он норм но есть пара багов", "Я вчера посмотрел твой код: он нормальный, но в нём есть пара багов."),
+            ("а ты когда сможешь прислать документы", "А когда ты сможешь прислать документы?")
+        ],
+        RewriteOperation.Simplify =>
+        [
+            ("Вследствие возникновения непредвиденных обстоятельств проведение совещания переносится на более поздний срок.",
+                "Из-за непредвиденных обстоятельств совещание переносится."),
+            ("Прошу вас предоставить информацию о текущем состоянии выполнения задачи.", "Расскажите, пожалуйста, как продвигается задача.")
+        ],
+        RewriteOperation.Shorten =>
+        [
+            ("Привет, слушай, я хотел спросить, ты не мог бы мне, если не сложно, скинуть ту презентацию, которую мы делали на прошлой неделе?",
+                "Привет! Скинь мне, пожалуйста, презентацию с прошлой недели?"),
+            ("Мы с командой долго обсуждали этот вопрос и в итоге пришли к выводу, что запуск лучше перенести на март.",
+                "Мы решили перенести запуск на март.")
+        ],
+        RewriteOperation.Casual =>
+        [
+            ("Прошу вас предоставить отчёт до конца рабочего дня.", "Пришли, пожалуйста, отчёт до конца дня."),
+            ("Сообщаю, что совещание переносится на четверг.", "Кстати, встречу перенесли на четверг.")
+        ],
+        RewriteOperation.Rewrite =>
+        [
+            ("Я не смогу прийти завтра, потому что заболел.", "Завтра прийти не получится: я заболел."),
+            ("Отчёт готов, посмотри его, когда будет время.", "Отчёт готов — глянь, когда освободишься.")
+        ],
+        _ => []
+    };
 
     private static (string Input, string Output)? Example(RewriteOperation operation) => operation switch
     {
@@ -1029,18 +1186,20 @@ public sealed partial class TextActionService
             RewriteOperation.KeyPoints =>
                 "Выдели главное: перечисли 2–4 ключевые мысли текста короткими пунктами, каждый с новой строки, начиная с «— ».",
             RewriteOperation.Explain => "Объясни простыми словами, что значит этот текст. Ответь 2–3 короткими предложениями, без списков и без новых подробностей.",
+            // Measured: «Сократи текст до N слов» made the model drop dates and negations to hit
+            // the count; asking it to drop the filler keeps them. The budget comes only on retry.
             RewriteOperation.Shorten => retry
-                ? $"Сократи текст до {Math.Max(3, words * 2 / 5)} слов. Оставь только главную мысль."
-                : $"Сократи текст до {Math.Max(3, words * 11 / 20)} слов. Оставь только самое важное.",
+                ? $"Сократи сообщение до {Math.Max(4, words * 3 / 5)} слов: убери лишние слова, оставь главное."
+                : "Сократи сообщение: убери лишние слова, оставь главное.",
             RewriteOperation.Expand => "Удлини текст, добавив подробности и пояснения, но не выдумывая новых фактов.",
             RewriteOperation.Rewrite => retry
                 ? "Перескажи этот текст своими словами: измени порядок слов и замени слова синонимами, сохранив смысл."
                 : "Перепиши текст другими словами, сохранив смысл.",
             RewriteOperation.Grammar => "Исправь грамматику, пунктуацию и орфографию. Больше ничего не меняй.",
-            RewriteOperation.ImproveStyle => "Улучши стиль, читаемость и структуру предложений, сохранив смысл.",
-            RewriteOperation.Formal => "Сделай текст более официальным и профессиональным.",
-            RewriteOperation.Casual => "Сделай текст более разговорным и простым.",
-            RewriteOperation.Simplify => "Упрости текст, не теряя важного смысла.",
+            RewriteOperation.ImproveStyle => "Исправь ошибки и сделай сообщение более гладким и понятным. Стиль автора сохрани.",
+            RewriteOperation.Formal => "Перепиши сообщение в вежливом деловом стиле.",
+            RewriteOperation.Casual => "Перепиши сообщение проще и разговорнее.",
+            RewriteOperation.Simplify => "Перепиши сообщение простыми короткими фразами.",
             RewriteOperation.Translate => "Переведи текст на английский язык.",
             RewriteOperation.Custom when !string.IsNullOrWhiteSpace(custom) => custom.Trim(),
             _ => "Перепиши текст, сохранив смысл."
@@ -1077,8 +1236,9 @@ public sealed partial class TextActionService
             _ => input * 3 / 2 + 48
         };
 
-        // System prompt, instruction, example and chat template: about 250 tokens at most.
-        var room = ContextTokens - input - 250;
+        // System prompt, instruction, two worked examples and the chat template: about 330
+        // tokens at most.
+        var room = ContextTokens - input - 330;
         return Math.Clamp(wanted, 48, Math.Max(48, room));
     }
 

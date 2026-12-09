@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -334,8 +334,7 @@ public partial class EditorPage
         catch (Exception ex)
         {
             Services.CompatibilityLogger.Technical("editor-insert-image-failed", $"type={ex.GetType().Name}");
-            System.Windows.MessageBox.Show(Window.GetWindow(this), "Не удалось открыть изображение.", "Редактор",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            Notice.Show(this, "Не удалось открыть изображение.", NoticeKind.Warning);
         }
     }
 
@@ -353,8 +352,7 @@ public partial class EditorPage
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https" or "mailto"))
         {
-            System.Windows.MessageBox.Show(Window.GetWindow(this), "Скопируйте адрес ссылки (https://…) и выберите пункт ещё раз.",
-                "Редактор", MessageBoxButton.OK, MessageBoxImage.Information);
+            Notice.Show(this, "Скопируйте адрес ссылки (https://…) и выберите пункт ещё раз.");
             return;
         }
 

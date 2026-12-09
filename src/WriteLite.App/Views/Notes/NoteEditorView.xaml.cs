@@ -536,9 +536,34 @@ public partial class NoteEditorView : UserControl
         RenderItemProgress();
     }
 
-    private void RenderItemProgress() => Controls.Type.SetTracked(
-        ChecklistProgress,
-        _working.Items.Count == 0 ? string.Empty : $"{_working.DoneCount}/{_working.Items.Count}");
+    private void RenderItemProgress()
+    {
+        Controls.Type.SetTracked(
+            ChecklistProgress,
+            _working.Items.Count == 0 ? string.Empty : $"{_working.DoneCount}/{_working.Items.Count}");
+
+        ChecklistBar.Visibility = _working.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        var share = _working.Items.Count == 0 ? 0 : (double)_working.DoneCount / _working.Items.Count;
+        void Fill()
+        {
+            var target = ChecklistBar.ActualWidth * share;
+            ChecklistBarFill.BeginAnimation(WidthProperty, new System.Windows.Media.Animation.DoubleAnimation(
+                target, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+            });
+        }
+
+        if (ChecklistBar.ActualWidth > 0) Fill();
+        else Dispatcher.BeginInvoke(Fill, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void ChecklistBar_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_working.Items.Count == 0) return;
+        ChecklistBarFill.BeginAnimation(WidthProperty, null);
+        ChecklistBarFill.Width = e.NewSize.Width * _working.DoneCount / _working.Items.Count;
+    }
 
     private FrameworkElement BuildItemRow(NoteChecklistItem item)
     {
@@ -556,13 +581,49 @@ public partial class NoteEditorView : UserControl
         };
         AutomationProperties.SetName(box, item.Text);
 
+        // A line of text, not an input box: no border, the body font, and the delete button
+        // only on hover. Enter starts the next item; Backspace on an empty one removes it.
         var text = new TextBox
         {
             Style = (Style)FindResource("WlSmallInput"),
             Text = item.Text,
             TextWrapping = TextWrapping.Wrap,
             Width = double.NaN,
-            TextAlignment = TextAlignment.Left
+            TextAlignment = TextAlignment.Left,
+            Background = System.Windows.Media.Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            FontFamily = (System.Windows.Media.FontFamily)FindResource("WlFont"),
+            FontSize = 14.5,
+            Tag = item
+        };
+        text.PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                args.Handled = true;
+                var index = _working.Items.IndexOf(item);
+                var next = new NoteChecklistItem();
+                _working.Items.Insert(index + 1, next);
+                RenderItems();
+                MarkDirty();
+                FocusItem(next);
+            }
+            else if (args.Key == Key.Back && text.Text.Length == 0)
+            {
+                args.Handled = true;
+                var index = _working.Items.IndexOf(item);
+                _working.Items.Remove(item);
+                RenderItems();
+                MarkDirty();
+                if (index > 0)
+                {
+                    FocusItem(_working.Items[index - 1]);
+                }
+                else
+                {
+                    NewItemBox.Focus();
+                }
+            }
         };
         AutomationProperties.SetName(text, Strings.NoteEdit_ItemTextAutomation);
         ApplyDoneStyling(text, item.IsDone);
@@ -588,6 +649,7 @@ public partial class NoteEditorView : UserControl
             Style = (Style)FindResource("WlIconButton"),
             Width = 30,
             Height = 30,
+            Opacity = 0,
             Margin = new Thickness(6, 0, 0, 0),
             ToolTip = Strings.NoteEdit_RemoveItem,
             VerticalAlignment = VerticalAlignment.Top,
@@ -606,6 +668,10 @@ public partial class NoteEditorView : UserControl
             MarkDirty();
         };
 
+        row.Background = System.Windows.Media.Brushes.Transparent;
+        row.MouseEnter += (_, _) => remove.Opacity = 1;
+        row.MouseLeave += (_, _) => remove.Opacity = remove.IsKeyboardFocusWithin ? 1 : 0;
+
         Grid.SetColumn(box, 0);
         Grid.SetColumn(text, 1);
         Grid.SetColumn(remove, 2);
@@ -613,6 +679,23 @@ public partial class NoteEditorView : UserControl
         row.Children.Add(text);
         row.Children.Add(remove);
         return row;
+    }
+
+    /// <summary>Puts the caret at the end of an item's text once its row exists.</summary>
+    private void FocusItem(NoteChecklistItem item)
+    {
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
+        {
+            foreach (var row in ItemsPanel.Children.OfType<Grid>())
+            {
+                if (row.Children.OfType<TextBox>().FirstOrDefault(box => ReferenceEquals(box.Tag, item)) is { } box)
+                {
+                    box.Focus();
+                    box.CaretIndex = box.Text.Length;
+                    return;
+                }
+            }
+        }));
     }
 
     private void ApplyDoneStyling(TextBox text, bool done)
@@ -1581,7 +1664,7 @@ public partial class NoteEditorView : UserControl
     };
 
     private void ShowProblem(string message) =>
-        MessageBox.Show(Window.GetWindow(this), message, Strings.Nav_Notes, MessageBoxButton.OK, MessageBoxImage.Information);
+        Notice.Show(this, message);
 
     // ── Embedded parts ───────────────────────────────────────────────────────
 

@@ -200,6 +200,16 @@ public sealed partial class RussianAgreementAnalyzer : GrammarAnalyzerBase
         }
     }
 
+    /// <summary>
+    /// Whether «modifier + genitive» can be a head with its dependent rather than a broken
+    /// attribute: after a preposition («в переменной окружения»), or when the first word is a
+    /// substantivised noun in its own right («вижу дежурную отделения»). A plain adjective as a
+    /// direct object — «вижу красивую цветы», «купила новое туфли» — is the error it looks like.
+    /// </summary>
+    private bool HeadGenitiveShapePossible(List<RussianToken> tokens, int runStart, RussianToken modifier)
+        => runStart > 0 && Prepositions.ContainsKey(tokens[runStart - 1].Value.ToLowerInvariant())
+           || _morphology.IsNoun(modifier.Value);
+
     private TextIssue? ResolveAttributive(
         string text,
         List<RussianToken> tokens,
@@ -252,6 +262,7 @@ public sealed partial class RussianAgreementAnalyzer : GrammarAnalyzerBase
         // is its dependent. Only a real genitive singular counts: «с этим задачей» has a
         // generated genitive plural reading, and that phrase is the error it looks like.
         if (governed.Count > 0
+            && HeadGenitiveShapePossible(tokens, runStart, modifier)
             && modifierIndex == runStart
             && nounIndex == modifierIndex + 1
             && Restrict(modifierAnalysis, governed) is { IsEmpty: false } governedModifier
@@ -283,9 +294,14 @@ public sealed partial class RussianAgreementAnalyzer : GrammarAnalyzerBase
             // number: «в переменной окружения», «в столовой общежития», «у дежурной отделения».
             // The plural reading of «окружения» is the homonym, and making the head plural to
             // agree with it — «в переменные окружения» — rewrote correct text (2026-12-08).
+            // The head-and-genitive shape is a prepositional phrase («в переменной окружения»,
+            // «у дежурной отделения»); a direct object has no such head. Without the preposition
+            // the guard let «вижу красивую цветы» and «купила новое туфли» through, because
+            // «цветы» and «туфли» also read as a genitive singular (Dec 2026).
             if (target.Value.Number == RuNumber.Plur
                 && AllSingular(modifierAnalysis)
-                && fullNoun.Readings.Any(r => r.Case == RuCase.Gen && r.Number == RuNumber.Sing))
+                && fullNoun.Readings.Any(r => r.Case == RuCase.Gen && r.Number == RuNumber.Sing)
+                && HeadGenitiveShapePossible(tokens, runStart, modifier))
             {
                 return null;
             }
@@ -1706,7 +1722,12 @@ public sealed partial class RussianAgreementAnalyzer : GrammarAnalyzerBase
              
              
             ["заведовать"] = RuCase.Ins, ["злоупотреблять"] = RuCase.Ins,
-            ["пренебрегать"] = RuCase.Ins, 
+            ["пренебрегать"] = RuCase.Ins,
+            // «вилять хвостом», «размахивать флагом», «пахнет хлебом» — a bare noun after these is
+            // instrumental. Not «махать» or «кивать»: they also take the person, in the dative
+            // («помахал Маше», «кивнул Пулату»), and that was "corrected" (Dec 2026).
+            ["вилять"] = RuCase.Ins, ["размахивать"] = RuCase.Ins,
+            ["пахнуть"] = RuCase.Ins, ["запахнуть"] = RuCase.Ins,
 
             // Genitive.
             ["бояться"] = RuCase.Gen, ["опасаться"] = RuCase.Gen,

@@ -1,148 +1,296 @@
-<UserControl x:Class="WriteLite.Views.Pages.TranslatorPage"
+﻿<UserControl x:Class="WriteLite.Views.Pages.TranslatorPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:WriteLite.Controls"
              Background="{DynamicResource WlBgBase}"
              FontFamily="{DynamicResource WlFont}"
              AutomationProperties.Name="Переводчик">
+    <UserControl.Resources>
+        <!-- A text pane inside the translator card: no box of its own, the card is the box. -->
+        <Style x:Key="PaneText" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource WlText}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource WlBrand}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource WlBrandDim}" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost" Style="{DynamicResource WlScrollViewer}" Focusable="False" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The language name at the head of a pane. -->
+        <Style x:Key="LanguagePill" TargetType="Border">
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="Padding" Value="12,5,14,5" />
+            <Setter Property="Background" Value="{DynamicResource WlRaised}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
     <ScrollViewer Style="{DynamicResource WlScrollViewer}">
-        <Grid MaxWidth="1100" HorizontalAlignment="Left" Margin="44,38,44,60">
+        <Grid MaxWidth="1180" Margin="44,34,44,60">
             <StackPanel>
                 <!-- ═══ Heading ═════════════════════════════════════════════ -->
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Style="{DynamicResource WlMonoNumber}" Text="11" Margin="0,0,14,0" />
-                    <TextBlock Style="{DynamicResource WlPageTitle}" Text="Переводчик" />
-                </StackPanel>
-                <TextBlock Style="{DynamicResource WlPageSubtitle}" TextWrapping="Wrap" Margin="0,10,0,0"
-                           Text="Перевод между русским и английским без интернета. Ссылки, почта, числа, код и ваши термины переносятся без искажений." />
+                <TextBlock Style="{DynamicResource WlMonoLabel}" Foreground="{DynamicResource WlBrand}"
+                           controls:Type.Tracked="ПЕРЕВОД · БЕЗ ИНТЕРНЕТА" />
+                <TextBlock Style="{DynamicResource WlPageTitle}" Text="Переводчик" Margin="0,12,0,0" />
+                <TextBlock Style="{DynamicResource WlPageSubtitle}" TextWrapping="Wrap" Margin="0,8,0,0"
+                           Text="Русский ⇄ английский прямо на компьютере. Ссылки, почта, числа, код и ваши термины переносятся без искажений." />
 
-                <Border Style="{DynamicResource WlHairline}" Margin="0,26,0,22" />
+                <!-- ═══ The card: two languages, two panes ══════════════════ -->
+                <Border Margin="0,24,0,0" CornerRadius="16" BorderThickness="1" ClipToBounds="True"
+                        Background="{DynamicResource WlSurface}" BorderBrush="{DynamicResource WlLine}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
 
-                <!-- ═══ Direction ═══════════════════════════════════════════ -->
-                <Grid>
+                        <!-- Language bar -->
+                        <Border Grid.ColumnSpan="3" BorderBrush="{DynamicResource WlLine}" BorderThickness="0,0,0,1" />
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="20,14,12,14">
+                            <Border Style="{StaticResource LanguagePill}">
+                                <TextBlock x:Name="SourceLanguageText" Text="Русский" FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource WlText}" />
+                            </Border>
+                            <Border x:Name="AutoBadge" CornerRadius="9" Padding="8,2,8,3" Margin="8,0,0,0" VerticalAlignment="Center"
+                                    Background="{DynamicResource WlBrandSoft}" ToolTip="Язык определён автоматически">
+                                <TextBlock Text="определён автоматически" FontSize="11" Foreground="{DynamicResource WlBrand}" />
+                            </Border>
+                        </StackPanel>
+
+                        <Button x:Name="SwapButton" Grid.Column="1" Width="40" Height="40" Margin="0,8"
+                                Style="{DynamicResource WlIconButton}" Click="Swap_Click"
+                                ToolTip="Поменять направление (Ctrl+Shift+S)"
+                                AutomationProperties.Name="Поменять направление перевода">
+                            <Border Width="38" Height="38" CornerRadius="19" Background="{DynamicResource WlRaised}"
+                                    BorderBrush="{DynamicResource WlLineStrong}" BorderThickness="1" RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform>
+                                    <RotateTransform x:Name="SwapSpin" Angle="0" />
+                                </Border.RenderTransform>
+                                <TextBlock Text="⇄" FontSize="17" Foreground="{DynamicResource WlText}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,2" />
+                            </Border>
+                        </Button>
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="20,14,12,14">
+                            <Border Style="{StaticResource LanguagePill}">
+                                <TextBlock x:Name="TargetLanguageText" Text="Английский" FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource WlText}" />
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Source pane -->
+                        <Grid Grid.Row="1" Grid.Column="0" Margin="20,16,20,12" MinHeight="250">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="SourcePlaceholder" Text="Введите или вставьте текст" FontSize="17"
+                                       Foreground="{DynamicResource WlTextSubtle}" IsHitTestVisible="False" />
+                            <TextBox x:Name="SourceInput" Style="{StaticResource PaneText}"
+                                     AcceptsReturn="True" AcceptsTab="False" MaxHeight="460"
+                                     SpellCheck.IsEnabled="False"
+                                     AutomationProperties.Name="Текст для перевода"
+                                     TextChanged="SourceInput_TextChanged"
+                                     PreviewKeyDown="SourceInput_PreviewKeyDown" />
+                            <Grid Grid.Row="1" Margin="0,10,0,0">
+                                <TextBlock x:Name="CharCountText" Style="{DynamicResource WlCaption}" VerticalAlignment="Center" />
+                                <Button HorizontalAlignment="Right" Style="{DynamicResource WlTextButton}" Content="Очистить"
+                                        Click="Clear_Click" AutomationProperties.Name="Очистить текст" />
+                            </Grid>
+                        </Grid>
+
+                        <!-- Divider down the middle, through the swap button's column. -->
+                        <Border Grid.Row="1" Grid.Column="1" Width="1" HorizontalAlignment="Center" Background="{DynamicResource WlLine}" />
+
+                        <!-- Result pane: a shade darker, so it reads as the answer. -->
+                        <Grid Grid.Row="1" Grid.Column="2" Background="{DynamicResource WlBgSoft}">
+                            <Grid Margin="20,16,20,12" MinHeight="250">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock x:Name="ResultPlaceholder" Text="Перевод появится здесь" FontSize="17"
+                                           Foreground="{DynamicResource WlTextSubtle}" IsHitTestVisible="False" />
+                                <TextBox x:Name="ResultOutput" Style="{StaticResource PaneText}"
+                                         IsReadOnly="True" MaxHeight="460"
+                                         TextChanged="ResultOutput_TextChanged"
+                                         AutomationProperties.Name="Перевод" />
+                                <Grid Grid.Row="1" Margin="0,10,0,0">
+                                    <TextBlock x:Name="StatusText" Style="{DynamicResource WlCaption}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" Margin="0,0,200,0" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Style="{DynamicResource WlTextButton}" Click="Copy_Click"
+                                                AutomationProperties.Name="Копировать перевод" ToolTip="Копировать перевод">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconCopy}" Width="13" Height="13"
+                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" />
+                                                <TextBlock Text="Копировать" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="InsertButton" Style="{DynamicResource WlTextButton}" Click="Insert_Click" Margin="6,0,0,0"
+                                                AutomationProperties.Name="Вставить перевод в редактор" ToolTip="Вставить перевод в редактор">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconEditor}" Width="13" Height="13"
+                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" VerticalAlignment="Center" />
+                                                <TextBlock Text="В редактор" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- ═══ Options and the main action ═════════════════════════ -->
+                <Grid Margin="0,16,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="SourceLanguageText" Grid.Column="0" Style="{DynamicResource WlSectionLabel}"
-                               VerticalAlignment="Center" Text="РУССКИЙ" />
-                    <Button x:Name="SwapButton" Grid.Column="1" Style="{DynamicResource WlSecondaryButton}"
-                            Margin="16,0" Click="Swap_Click" ToolTip="Поменять направление (Ctrl+Shift+S)"
-                            AutomationProperties.Name="Поменять направление перевода" Content="⇄  Поменять" />
-                    <TextBlock x:Name="TargetLanguageText" Grid.Column="2" Style="{DynamicResource WlSectionLabel}"
-                               VerticalAlignment="Center" Text="АНГЛИЙСКИЙ" Margin="12,0,0,0" />
-                </Grid>
-
-                <!-- ═══ Panes ═══════════════════════════════════════════════ -->
-                <Grid Margin="0,12,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="12" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="SourceInput" Grid.Column="0"
-                             Style="{DynamicResource WlTextInput}"
-                             AcceptsReturn="True" AcceptsTab="False" TextWrapping="Wrap"
-                             VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
-                             Padding="12,10" FontSize="15" MinHeight="240" MaxHeight="520"
-                             SpellCheck.IsEnabled="False"
-                             AutomationProperties.Name="Текст для перевода"
-                             TextChanged="SourceInput_TextChanged"
-                             PreviewKeyDown="SourceInput_PreviewKeyDown" />
-                    <TextBox x:Name="ResultOutput" Grid.Column="2"
-                             Style="{DynamicResource WlTextInput}"
-                             IsReadOnly="True" TextWrapping="Wrap"
-                             VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
-                             Padding="12,10" FontSize="15" MinHeight="240" MaxHeight="520"
-                             AutomationProperties.Name="Перевод" />
-                </Grid>
-
-                <!-- ═══ Actions ═════════════════════════════════════════════ -->
-                <Grid Margin="0,14,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <CheckBox x:Name="AutoDirectionBox" IsChecked="True" VerticalAlignment="Center"
-                                  Content="Определять язык автоматически" Checked="Options_Changed" Unchecked="Options_Changed" />
-                        <CheckBox x:Name="LiveBox" IsChecked="True" VerticalAlignment="Center" Margin="18,0,0,0"
-                                  Content="Переводить при наборе" Checked="Options_Changed" Unchecked="Options_Changed" />
-                        <TextBlock x:Name="StatusText" Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}"
-                                   VerticalAlignment="Center" Margin="18,0,0,0" TextWrapping="Wrap" MaxWidth="360" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button Style="{DynamicResource WlGhostButton}" Content="Очистить" Click="Clear_Click" Margin="0,0,8,0" />
-                        <Button Style="{DynamicResource WlSecondaryButton}" Content="Копировать" Click="Copy_Click" Margin="0,0,8,0"
-                                AutomationProperties.Name="Копировать перевод" />
-                        <Button x:Name="InsertButton" Style="{DynamicResource WlSecondaryButton}" Content="В редактор" Click="Insert_Click" Margin="0,0,8,0"
-                                AutomationProperties.Name="Вставить перевод в редактор" />
-                        <Button x:Name="TranslateButton" Style="{DynamicResource WlPrimaryButton}" Content="Перевести" Click="Translate_Click"
-                                ToolTip="Ctrl+Enter" AutomationProperties.Name="Перевести" />
-                    </StackPanel>
+                    <WrapPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Margin="0,4,24,4">
+                            <CheckBox x:Name="AutoDirectionBox" Style="{DynamicResource WlToggleSwitch}" IsChecked="True" VerticalAlignment="Center"
+                                      Checked="Options_Changed" Unchecked="Options_Changed"
+                                      AutomationProperties.Name="Определять язык автоматически" />
+                            <TextBlock Text="Определять язык автоматически" Margin="10,0,0,0" VerticalAlignment="Center" Cursor="Hand"
+                                       Foreground="{DynamicResource WlTextSecondary}" Tag="{Binding ElementName=AutoDirectionBox}"
+                                       MouseLeftButtonUp="SwitchLabel_Click" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,24,4">
+                            <CheckBox x:Name="LiveBox" Style="{DynamicResource WlToggleSwitch}" IsChecked="True" VerticalAlignment="Center"
+                                      Checked="Options_Changed" Unchecked="Options_Changed"
+                                      AutomationProperties.Name="Переводить при наборе" />
+                            <TextBlock Text="Переводить при наборе" Margin="10,0,0,0" VerticalAlignment="Center" Cursor="Hand"
+                                       Foreground="{DynamicResource WlTextSecondary}" Tag="{Binding ElementName=LiveBox}"
+                                       MouseLeftButtonUp="SwitchLabel_Click" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <Button x:Name="TranslateButton" Grid.Column="1" Style="{DynamicResource WlPrimaryButton}" MinHeight="40" Padding="24,0"
+                            Click="Translate_Click" ToolTip="Ctrl+Enter" AutomationProperties.Name="Перевести">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Перевести" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock Text="  Ctrl+Enter" FontSize="11" Opacity="0.7" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                 </Grid>
 
                 <!-- ═══ Glossary ════════════════════════════════════════════ -->
-                <Border Style="{DynamicResource WlHairline}" Margin="0,30,0,22" />
-                <TextBlock Style="{DynamicResource WlSectionLabel}" controls:Type.Tracked="МОЙ СЛОВАРЬ ПЕРЕВОДА" />
-                <TextBlock Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}" TextWrapping="Wrap" Margin="0,6,0,0" MaxWidth="760" HorizontalAlignment="Left"
-                           Text="Термины, которые всегда переводятся одинаково. Оставьте перевод пустым, чтобы слово не переводилось (названия, имена, бренды). Работает везде: здесь, в редакторе и в меню пера в других программах." />
+                <Border Margin="0,34,0,0" CornerRadius="14" Padding="20,18" BorderThickness="1"
+                        Background="{DynamicResource WlSurface}" BorderBrush="{DynamicResource WlLine}">
+                    <StackPanel>
+                        <TextBlock Style="{DynamicResource WlCardTitle}" FontSize="15" Text="Мой словарь перевода" />
+                        <TextBlock Style="{DynamicResource WlCaption}" TextWrapping="Wrap" Margin="0,5,0,0" MaxWidth="820" HorizontalAlignment="Left"
+                                   Text="Термины, которые всегда переводятся одинаково. Оставьте перевод пустым, чтобы слово не переводилось (имена, названия, бренды). Работает и здесь, и в редакторе, и в меню пера в других программах." />
 
-                <Grid Margin="0,12,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="220" />
-                        <ColumnDefinition Width="10" />
-                        <ColumnDefinition Width="220" />
-                        <ColumnDefinition Width="10" />
-                        <ColumnDefinition Width="150" />
-                        <ColumnDefinition Width="10" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox x:Name="GlossarySourceInput" Grid.Column="0" Style="{DynamicResource WlTextInput}" Padding="10,6"
-                             AutomationProperties.Name="Термин" ToolTip="Термин, как он пишется в исходном тексте" />
-                    <TextBox x:Name="GlossaryTargetInput" Grid.Column="2" Style="{DynamicResource WlTextInput}" Padding="10,6"
-                             AutomationProperties.Name="Перевод термина" ToolTip="Пусто — не переводить" />
-                    <ComboBox x:Name="GlossaryDirectionBox" Grid.Column="4" Style="{DynamicResource WlComboBox}" SelectedIndex="0">
-                        <ComboBoxItem Content="Оба направления" Tag="*" />
-                        <ComboBoxItem Content="Русский → английский" Tag="ru-en" />
-                        <ComboBoxItem Content="Английский → русский" Tag="en-ru" />
-                    </ComboBox>
-                    <Button Grid.Column="6" Style="{DynamicResource WlSecondaryButton}" Content="Добавить" Click="AddGlossary_Click" />
-                </Grid>
+                        <Grid Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" MaxWidth="260" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" MaxWidth="300" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="170" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="GlossarySourceInput" Grid.Column="0" Style="{DynamicResource WlTextInput}" Padding="10,6" Tag="Термин"
+                                     AutomationProperties.Name="Термин" ToolTip="Термин, как он пишется в исходном тексте" />
+                            <TextBlock Grid.Column="1" Text="→" Margin="10,0" VerticalAlignment="Center" Foreground="{DynamicResource WlTextMuted}" />
+                            <TextBox x:Name="GlossaryTargetInput" Grid.Column="2" Style="{DynamicResource WlTextInput}" Padding="10,6" Tag="Перевод (пусто — не переводить)"
+                                     AutomationProperties.Name="Перевод термина" ToolTip="Пусто — не переводить" />
+                            <ComboBox x:Name="GlossaryDirectionBox" Grid.Column="4" Style="{DynamicResource WlComboBox}" SelectedIndex="0">
+                                <ComboBoxItem Content="Оба направления" Tag="*" />
+                                <ComboBoxItem Content="Русский → английский" Tag="ru-en" />
+                                <ComboBoxItem Content="Английский → русский" Tag="en-ru" />
+                            </ComboBox>
+                            <Button Grid.Column="6" Style="{DynamicResource WlSecondaryButton}" Content="Добавить" Click="AddGlossary_Click" />
+                        </Grid>
 
-                <ItemsControl x:Name="GlossaryList" Margin="0,12,0,0">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Style="{DynamicResource WlInsetPanel}" Padding="12,8" Margin="0,0,0,6" MaxWidth="760" HorizontalAlignment="Left">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Style="{DynamicResource WlBody}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                               Text="{Binding Display}" />
-                                    <Button Grid.Column="1" Style="{DynamicResource WlTextButton}" Content="Убрать"
-                                            Click="RemoveGlossary_Click" Tag="{Binding Entry}" Margin="12,0,0,0" />
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock x:Name="GlossaryEmptyText" Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}"
-                           Margin="0,8,0,0" Text="Словарь пока пуст." />
+                        <!-- Terms as chips: what it becomes, and a small × to take it out. -->
+                        <ItemsControl x:Name="GlossaryList" Margin="0,14,0,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border CornerRadius="15" Padding="12,4,4,4" Margin="0,0,8,8" Background="{DynamicResource WlRaised}"
+                                            BorderBrush="{DynamicResource WlLine}" BorderThickness="1">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{DynamicResource WlBody}" VerticalAlignment="Center" Text="{Binding Display}" />
+                                            <Button Style="{DynamicResource WlIconButton}" Width="22" Height="22" Margin="6,0,0,0"
+                                                    Click="RemoveGlossary_Click" Tag="{Binding Entry}" ToolTip="Убрать"
+                                                    AutomationProperties.Name="Убрать термин">
+                                                <Path Style="{DynamicResource WlIconSm}" Data="{DynamicResource WlIconClose}" Width="10" Height="10"
+                                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                            </Button>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="GlossaryEmptyText" Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}"
+                                   Margin="0,4,0,0" Text="Пока пусто. Добавьте первый термин — например, название вашей компании." />
+                    </StackPanel>
+                </Border>
 
                 <!-- ═══ History ═════════════════════════════════════════════ -->
-                <Border Style="{DynamicResource WlHairline}" Margin="0,30,0,22" />
-                <TextBlock Style="{DynamicResource WlSectionLabel}" controls:Type.Tracked="НЕДАВНИЕ ПЕРЕВОДЫ" />
-                <TextBlock Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}" TextWrapping="Wrap" Margin="0,6,0,0"
-                           Text="Хранятся только до закрытия WriteLite. Нажмите на перевод, чтобы вернуть его в окно." />
+                <Grid Margin="0,30,0,0">
+                    <TextBlock Style="{DynamicResource WlCardTitle}" FontSize="15" Text="Недавние переводы" />
+                    <TextBlock Style="{DynamicResource WlCaption}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Text="Хранятся до закрытия WriteLite" />
+                </Grid>
+                <TextBlock x:Name="HistoryEmptyText" Style="{DynamicResource WlCaption}" Margin="0,8,0,0"
+                           Text="Здесь появятся ваши переводы — нажмите на любой, чтобы вернуть его в окно." />
                 <ItemsControl x:Name="HistoryList" Margin="0,12,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Style="{DynamicResource WlTextButton}" HorizontalAlignment="Left" HorizontalContentAlignment="Left"
-                                    Margin="0,0,0,4" Click="History_Click" Tag="{Binding}" MaxWidth="760">
-                                <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
+                            <Button Click="History_Click" Tag="{Binding}" Margin="0,0,12,12" Cursor="Hand"
+                                    AutomationProperties.Name="{Binding Display}">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Card" Width="270" Height="96" CornerRadius="12" Padding="14,12"
+                                                Background="{DynamicResource WlSurface}" BorderBrush="{DynamicResource WlLine}" BorderThickness="1">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding DirectionLabel}" FontSize="10.5" Foreground="{DynamicResource WlBrand}" />
+                                                <TextBlock Text="{Binding Source}" Margin="0,6,0,0" FontSize="12.5" Foreground="{DynamicResource WlTextMuted}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Translation}" Margin="0,4,0,0" FontSize="13.5" Foreground="{DynamicResource WlText}"
+                                                           TextWrapping="Wrap" MaxHeight="38" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource WlLineStrong}" />
+                                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource WlRaised}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
                             </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

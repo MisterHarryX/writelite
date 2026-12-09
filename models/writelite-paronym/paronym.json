@@ -1,0 +1,7 @@
+{
+  "version": "writelite-paronym-mlm-1",
+  "base": "cointegrated/rubert-tiny2 (MIT)",
+  "lowercase": false,
+  "maxLength": 64,
+  "quantized": true
+}

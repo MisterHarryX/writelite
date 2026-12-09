@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using WriteLite.Services.Storage;
 
@@ -25,6 +25,18 @@ public sealed class MusicLibrary
     public double LastPositionSeconds { get; set; }
 
     public bool Shuffle { get; set; }
+
+    /// <summary>The user's playlists, in the order they were made. Paths, like everything else here.</summary>
+    public List<MusicPlaylist> Playlists { get; set; } = [];
+
+    /// <summary>
+    /// What «next» plays through: a playlist's name, <see cref="FavoritesQueue"/>, or null for the
+    /// whole library.
+    /// </summary>
+    public string? ActiveQueue { get; set; }
+
+    /// <summary>The queue key for «Избранное».</summary>
+    public const string FavoritesQueue = "★favorites";
 
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WriteLite", "music-library.json");
@@ -60,4 +72,12 @@ public sealed class MusicLibrary
             CompatibilityLogger.Technical("music-library-save-failed", $"type={ex.GetType().Name}");
         }
     }
+}
+
+/// <summary>A named list of tracks, played in the order they were added.</summary>
+public sealed class MusicPlaylist
+{
+    public string Name { get; set; } = string.Empty;
+
+    public List<string> Tracks { get; set; } = [];
 }

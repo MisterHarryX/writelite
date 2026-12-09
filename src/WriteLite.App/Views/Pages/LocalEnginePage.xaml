@@ -11,9 +11,9 @@
         WriteLite is a writing application; the engine is what it runs on.
     -->
     <ScrollViewer Style="{DynamicResource WlScrollViewer}">
-        <StackPanel MaxWidth="700" HorizontalAlignment="Left" Margin="36,34,36,40">
+        <StackPanel MaxWidth="700" Margin="36,34,36,40">
 
-            <controls:SectionHeader Index="05" Title="{x:Static res:Strings.LocalAi_EngineTitle}"
+            <controls:SectionHeader Title="{x:Static res:Strings.LocalAi_EngineTitle}"
                                     Description="{x:Static res:Strings.LocalAi_EngineDescription}" />
 
             <!-- Live status strip -->

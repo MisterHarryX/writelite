@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using WriteLite.Resources;
@@ -38,6 +38,7 @@ public partial class AmbienceBar : UserControl
         _player = player;
         _player.StateChanged += OnPlayerStateChanged;
         _player.ProgressChanged += OnProgressChanged;
+        _player.VolumeChanged += OnPlayerVolumeChanged;
 
         // Restored, not reported: setting these up is not the user changing them, and
         // raising StateChanged here would write the settings back over themselves.
@@ -128,6 +129,23 @@ public partial class AmbienceBar : UserControl
         Report();
     }
 
+    /// <summary>
+    /// The volume changed somewhere — here or on the «Музыка» page. The slider follows, and the
+    /// level is reported for saving either way, so the two controls never disagree.
+    /// </summary>
+    private void OnPlayerVolumeChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        if (_player is null) return;
+        if (Math.Abs(VolumeSlider.Value - _player.Volume) > 0.0005)
+        {
+            _suppressCallbacks = true;
+            VolumeSlider.Value = _player.Volume;
+            _suppressCallbacks = false;
+        }
+
+        Report();
+    });
+
     private void Previous_Click(object sender, RoutedEventArgs e) => _player?.Previous();
 
     private void Next_Click(object sender, RoutedEventArgs e) => _player?.Next();
@@ -139,8 +157,8 @@ public partial class AmbienceBar : UserControl
             return;
         }
 
+        // Reported by OnPlayerVolumeChanged, which also moves the «Музыка» page's slider.
         _player.Volume = e.NewValue;
-        Report();
     }
 
     private void Loop_Changed(object sender, RoutedEventArgs e)

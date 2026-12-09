@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -41,7 +41,10 @@ public partial class TranslatorPage : System.Windows.Controls.UserControl
             await TranslateNowAsync(addToHistory: false);
         };
         HistoryList.ItemsSource = _history;
+        _history.CollectionChanged += (_, _) =>
+            HistoryEmptyText.Visibility = _history.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Loaded += (_, _) => Refresh();
+        UpdateSourceChrome();
     }
 
     /// <summary>Raised with the translated text when the user sends it to the editor.</summary>
@@ -141,6 +144,7 @@ public partial class TranslatorPage : System.Windows.Controls.UserControl
 
     private void SourceInput_TextChanged(object sender, TextChangedEventArgs e)
     {
+        UpdateSourceChrome();
         if (LiveBox.IsChecked != true) return;
         _debounce.Stop();
         _debounce.Start();
@@ -161,6 +165,27 @@ public partial class TranslatorPage : System.Windows.Controls.UserControl
         }
     }
 
+    private void UpdateSourceChrome()
+    {
+        var length = SourceInput.Text?.Length ?? 0;
+        SourcePlaceholder.Visibility = length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        CharCountText.Text = length == 0
+            ? "Ctrl+Shift+S — поменять языки"
+            : $"{length} {WriteLite.Services.RussianPlural.Form(length, "знак", "знака", "знаков")}";
+        AutoBadge.Visibility = AutoDirectionBox.IsChecked == true && length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ResultOutput_TextChanged(object sender, TextChangedEventArgs e) =>
+        ResultPlaceholder.Visibility = string.IsNullOrEmpty(ResultOutput.Text) ? Visibility.Visible : Visibility.Collapsed;
+
+    private void SwitchLabel_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: System.Windows.Controls.CheckBox box })
+        {
+            box.IsChecked = box.IsChecked != true;
+        }
+    }
+
     private void Translate_Click(object sender, RoutedEventArgs e)
     {
         _debounce.Stop();
@@ -175,6 +200,12 @@ public partial class TranslatorPage : System.Windows.Controls.UserControl
     /// </summary>
     private void Swap()
     {
+        SwapSpin.BeginAnimation(
+            System.Windows.Media.RotateTransform.AngleProperty,
+            new System.Windows.Media.Animation.DoubleAnimation(0, 180, TimeSpan.FromMilliseconds(260))
+            {
+                EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+            });
         AutoDirectionBox.IsChecked = false;
         (_from, _to) = (_to, _from);
         ShowDirection();
@@ -190,6 +221,7 @@ public partial class TranslatorPage : System.Windows.Controls.UserControl
     private void Options_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded) return;
+        UpdateSourceChrome();
         if (sender == AutoDirectionBox && AutoDirectionBox.IsChecked == true) _ = TranslateNowAsync(addToHistory: false);
     }
 
@@ -238,8 +270,9 @@ public partial class TranslatorPage : System.Windows.Controls.UserControl
 
     private void ShowDirection()
     {
-        SourceLanguageText.Text = _from == "ru" ? "РУССКИЙ" : "АНГЛИЙСКИЙ";
-        TargetLanguageText.Text = _to == "ru" ? "РУССКИЙ" : "АНГЛИЙСКИЙ";
+        SourceLanguageText.Text = _from == "ru" ? "Русский" : "Английский";
+        TargetLanguageText.Text = _to == "ru" ? "Русский" : "Английский";
+        UpdateSourceChrome();
     }
 
     // ── glossary ────────────────────────────────────────────────────────────
@@ -298,6 +331,8 @@ public partial class TranslatorPage : System.Windows.Controls.UserControl
 
     private sealed record HistoryItem(string Source, string Translation, string From, string To)
     {
+        public string DirectionLabel => From == "ru" ? "РУССКИЙ → АНГЛИЙСКИЙ" : "АНГЛИЙСКИЙ → РУССКИЙ";
+
         public string Display
         {
             get

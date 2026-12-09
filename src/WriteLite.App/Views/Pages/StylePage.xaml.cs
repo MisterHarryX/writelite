@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -212,14 +212,7 @@ public partial class StylePage : UserControl
     {
         if (_style is null) return;
 
-        var answer = MessageBox.Show(
-            Window.GetWindow(this)!,
-            Strings.Style_ResetConfirm,
-            Strings.Style_ResetTitle,
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning,
-            MessageBoxResult.No);
-        if (answer != MessageBoxResult.Yes) return;
+        if (!Notice.Confirm(this, Strings.Style_ResetTitle, Strings.Style_ResetConfirm, "Сбросить")) return;
 
         _style.Reset();
         _settings.StyleCalibrationCompleted = false;

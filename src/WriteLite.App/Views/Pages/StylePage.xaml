@@ -1,4 +1,4 @@
-<UserControl x:Class="WriteLite.Views.Pages.StylePage"
+﻿<UserControl x:Class="WriteLite.Views.Pages.StylePage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:WriteLite.Controls"
@@ -14,9 +14,9 @@
     <Grid>
         <!-- ═══ Overview ═══════════════════════════════════════════════════════ -->
         <ScrollViewer x:Name="OverviewView" Style="{DynamicResource WlScrollViewer}" Padding="0">
-            <StackPanel MaxWidth="860" HorizontalAlignment="Left" Margin="36,30,36,40">
+            <StackPanel MaxWidth="860" Margin="36,30,36,40">
 
-                <controls:SectionHeader Index="09"
+                <controls:SectionHeader
                                         Title="{x:Static res:Strings.Style_Title}"
                                         Description="{x:Static res:Strings.Style_Description}" />
 

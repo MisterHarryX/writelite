@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net.Http;
 using WriteLite.AI.Local;
 using WriteLite.Services.Ai;
@@ -87,6 +87,58 @@ public sealed class BundledLlamaServerTests
     }
 
     public TestContext TestContext { get; set; } = null!;
+
+    /// <summary>
+    /// The pen's rewrites on chat messages, end to end on the shipped model: every answer
+    /// either passes the meaning check or the message comes back unchanged with a notice.
+    /// The output is written to the test log for a person to read.
+    /// </summary>
+    [TestMethod]
+    [Timeout(600_000, CooperativeCancellation = true)]
+    public async Task Field_rewrites_of_chat_messages_never_change_the_meaning()
+    {
+        var pack = Path.Combine(AppContext.BaseDirectory, "models", "writelight-qwen");
+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "runtimes", "llama-server.exe"))
+            || !Directory.Exists(pack) || Directory.GetFiles(pack, "*.gguf").Length == 0 || DefaultPortAnswers())
+        {
+            Assert.Inconclusive("No bundled server or model pack, or the default port is taken.");
+        }
+
+        await using var backend = new QwenModelBackend(pack);
+        var service = new TextActionService(new QwenTextModel(backend));
+        string[] messages =
+        [
+            "короче я завтра не смогу прийти потому что у меня дела, давай перенесем на пятницу если тебе норм",
+            "Привет! Скинь пожалуйста файлы которые мы вчера обсуждали, а то я их потерял и не могу найти нигде.",
+            "слушай, а ты не знаешь, во сколько завтра собрание? я забыл",
+            "Отправил тебе договор на почту, посмотри пожалуйста до четверга и напиши что думаешь",
+        ];
+
+        var changed = 0;
+        foreach (var operation in new[] { RewriteOperation.Formal, RewriteOperation.ImproveStyle, RewriteOperation.Simplify, RewriteOperation.Shorten })
+        {
+            foreach (var message in messages)
+            {
+                var started = DateTime.UtcNow;
+                var result = await service.RunAsync(new TextActionRequest(operation, [message], IsMessage: true));
+                TestContext.WriteLine($"{operation} ({(DateTime.UtcNow - started).TotalSeconds:F1} s): {message}\n   → {result.Suggestion}  [{result.Notice}]");
+
+                if (result.IsNoOp)
+                {
+                    Assert.IsNotNull(result.Notice, "An unchanged answer must say why.");
+                    continue;
+                }
+
+                changed++;
+                Assert.IsNotNull(RewriteJudge.Score(operation, message, result.Suggestion, out var reason), reason);
+            }
+        }
+
+        // The shipped 0.5B model passes the meaning check on a minority of chat messages; the
+        // rest come back unchanged with a notice. That is the contract — never a wrong text.
+        TestContext.WriteLine($"{changed} of 16 rewrites passed the meaning check.");
+        Assert.IsTrue(changed >= 1, "The model produced no acceptable rewrite at all.");
+    }
 
     /// <summary>
     /// Every model-backed AI action, end to end on the shipped model: each must come back as a

@@ -26,6 +26,9 @@ namespace WriteLite.Views;
 
 public partial class MainWindow : Window
 {
+    /// <summary>The layer in-app toasts and confirmations are drawn on.</summary>
+    internal System.Windows.Controls.Grid NoticeHost => NoticeLayer;
+
     /// <summary>Below this width the rail drops to icons so the content keeps its measure.</summary>
     private const double CompactRailThreshold = 1000;
 
@@ -43,7 +46,7 @@ public partial class MainWindow : Window
     private readonly NotesPage _notesPage = new();
     private readonly MusicPage _musicPage = new();
     private readonly ReadingPage _readingPage = new();
-    private readonly PlaceholderPage _aboutPage = new();
+    private readonly AboutPage _aboutPage = new();
     private readonly PlaceholderPage _appsPage = new();
     private readonly ShellWindowBehavior _windowBehavior;
     private bool _minimizeToTray = true;
@@ -96,19 +99,22 @@ public partial class MainWindow : Window
             MoveNavIndicator(NavHome, animate: false);
         };
 
-        _aboutPage.Configure(
-            index: "09",
-            title: Strings.Nav_About,
-            body: Strings.Main_AboutBody,
-            actionLabel: Strings.Main_AboutAction,
-            action: OpenThirdPartyNotices);
+        // «О программе» is its own page now (AboutPage); the compatibility notes and the
+        // third-party notices link that used to be here are gone from the interface.
+
 
         _appsPage.Configure(
-            index: "06",
+            index: "",
             title: Strings.Nav_Compatibility,
             body: Strings.Main_CompatBody);
 
         _homePage.NavigationRequested += OpenSection;
+        _homePage.RuleRequested += id => OpenRule(id);
+        _homePage.ContinueReadingRequested += () =>
+        {
+            NavReading.IsChecked = true;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(_readingPage.ContinueLast));
+        };
         _homePage.StyleCalibrationRequested += () => OpenPersonalStyle(startCalibration: true);
         _homePage.StyleOfferDismissed += DismissStyleOffer;
         _stylePage.SettingsChanged += s =>
@@ -163,6 +169,9 @@ public partial class MainWindow : Window
         ?? "none";
 
     public event Action<WriteLiteAppSettings>? SettingsChanged;
+
+    /// <summary>Raised with a verified installer when the user chooses «Обновить и перезапустить».</summary>
+    public event Action<string>? UpdateInstallRequested;
 
     /// <summary>Raised when a shortcut binding changes, so the shell can re-register it.</summary>
     public event Action<ShortcutRegistry>? ShortcutsChanged;
@@ -228,8 +237,12 @@ public partial class MainWindow : Window
     {
         _settingsPage.Bind(settings, autostart);
         _settingsPage.SettingsChanged += s => SettingsChanged?.Invoke(s);
+        _settingsPage.NavigationRequested += OpenSection;
+        _settingsPage.UpdateInstallRequested += installer => UpdateInstallRequested?.Invoke(installer);
         _settingsPage.ShortcutsChanged += registry => ShortcutsChanged?.Invoke(registry);
         _wordManagerPage.Bind(dictionary, ignore);
+        _wordManagerPage.BindSettings(settings);
+        _wordManagerPage.SettingsChanged += s => SettingsChanged?.Invoke(s);
         _wordManagerPage.DictionaryChanged += () => DictionaryChanged?.Invoke();
         _wordManagerPage.ExceptionsChanged += () => ExceptionsChanged?.Invoke();
         _diagnosticsPage.Bind(diagnostics, restartEngine);
@@ -247,6 +260,8 @@ public partial class MainWindow : Window
     /// </remarks>
     public void BindPersonalStyle(PersonalStyleService style, UserDictionaryService dictionary)
     {
+        _homeStyle = style;
+        BindHomeProgress();
         _stylePage.Bind(_settings ?? new WriteLiteAppSettings(), style, dictionary);
         _editorPage.BindPersonalStyle(style);
         UpdateStyleOffer();
@@ -276,7 +291,11 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Re-reads the «Что считать ошибкой» switches after the card changed one.</summary>
-    public void RefreshIssueKinds() => _settingsPage.RefreshIssueKinds();
+    public void RefreshIssueKinds()
+    {
+        _settingsPage.RefreshIssueKinds();
+        _wordManagerPage.Reload();
+    }
 
     /// <summary>
     /// Gives the editor its checking stack, its local AI and its dictionary services.
@@ -356,6 +375,7 @@ public partial class MainWindow : Window
     {
         _notesPage.Bind(notes);
         _readingPage.Bind(reading, cardDrafts);
+        _readingPage.SeedRecommendations();
     }
 
     /// <summary>Optional: enables word lookup on the dictionary page.</summary>
@@ -457,7 +477,20 @@ public partial class MainWindow : Window
         => _dictionaryPage.SearchHistory = history;
 
     /// <summary>Gives the reference «Мои частые ошибки».</summary>
-    public void BindMistakeLog(WriteLite.Services.Personal.PersonalMistakeLog log) => _rulesPage.BindMistakeLog(log);
+    public void BindMistakeLog(WriteLite.Services.Personal.PersonalMistakeLog log)
+    {
+        _rulesPage.BindMistakeLog(log);
+        _homeMistakes = log;
+        BindHomeProgress();
+    }
+
+    private WriteLite.Services.Personal.PersonalMistakeLog? _homeMistakes;
+    private PersonalStyleService? _homeStyle;
+
+    private void BindHomeProgress() => _homePage.BindProgress(
+        _homeMistakes,
+        _homeStyle is null ? null : () => _homeStyle.DistinctWords,
+        () => _readingPage.ContinueCandidateTitle);
 
     public void OpenRule(string ruleId, WriteLite.Services.Rules.ErrorCase? errorCase = null)
     {
@@ -565,22 +598,6 @@ public partial class MainWindow : Window
         // for good and leave the window square after the first exit.
     }
 
-    private static void OpenThirdPartyNotices()
-    {
-        var path = Path.Combine(AppContext.BaseDirectory, "ThirdParty", "THIRD_PARTY_NOTICES.txt");
-        if (!File.Exists(path))
-        {
-            MessageBox.Show(Strings.Main_ThirdPartyNoticesMissing, "WriteLite");
-            return;
-        }
-
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = path,
-            UseShellExecute = true
-        });
-    }
-
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         if (_minimizeToTray)
@@ -603,6 +620,7 @@ public partial class MainWindow : Window
             "dictionary" => NavDictionary,
             "rules" => NavRules,
             "words" => NavWords,
+            "checks" => NavWords,
             "style" => NavStyle,
             "engine" => NavLocalAi,
             "settings" => NavSettings,
@@ -613,6 +631,10 @@ public partial class MainWindow : Window
         };
 
         target.IsChecked = true;
+        if (section == "checks")
+        {
+            _wordManagerPage.ShowChecks();
+        }
     }
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
@@ -634,6 +656,7 @@ public partial class MainWindow : Window
         object page;
         if (ReferenceEquals(item, NavHome))
         {
+            _homePage.Refresh();
             page = _homePage;
         }
         else if (ReferenceEquals(item, NavPanel))
@@ -713,7 +736,10 @@ public partial class MainWindow : Window
         // an exit fade before the new page starts would make every navigation feel
         // slower than the instant swap this replaces.
         Motion.TransitionContent(PageHost, page);
-        MoveNavIndicator(item, animate: true);
+
+        // The engine and diagnostics pages are reached from Settings rather than from the
+        // rail, so the rail marks Settings while they are open.
+        MoveNavIndicator(item.Visibility == Visibility.Visible ? item : NavSettings, animate: true);
 
         Controls.Type.SetTracked(PageNameText, item.Label.ToUpperInvariant());
         ScrollPageToTop();

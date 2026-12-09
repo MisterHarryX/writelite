@@ -1,4 +1,4 @@
-<UserControl x:Class="WriteLite.Views.Pages.DiagnosticsPage"
+﻿<UserControl x:Class="WriteLite.Views.Pages.DiagnosticsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:res="clr-namespace:WriteLite.Resources"
@@ -11,9 +11,9 @@
         No user text ever appears here.
     -->
     <ScrollViewer Style="{DynamicResource WlScrollViewer}">
-        <StackPanel MaxWidth="780" HorizontalAlignment="Left" Margin="36,30,36,40">
+        <StackPanel MaxWidth="780" Margin="36,30,36,40">
 
-            <controls:SectionHeader Index="08"
+            <controls:SectionHeader
                                     Title="{x:Static res:Strings.Nav_Diagnostics}"
                                     Description="{x:Static res:Strings.Diag_Description}" />
 

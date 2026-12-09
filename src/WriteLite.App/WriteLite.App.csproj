@@ -117,25 +117,23 @@
     <!-- Declarative regex-wordlists: read at load time by RuleRegexFactory, translated
          into ordinary compiled regex rules alongside the JSON rule-pack. -->
     <Content Include="..\..\resources\rules\**\*.yaml" Link="resources\rules\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- Lexical resources, minus the raw source corpus under source/, which is build input.
-
-         NOT excluded, though measured as duplication in Phase 7 §58: writelight-lexical-open.json
-         (53 MB) and writelight-lexical-en.json (41 MB) hold content that writelight-lexical.db
-         already carries in full, and OfflineLexicalKnowledgeService opens the database first and
-         returns before it reads either of them. Removing them was tried and reverted:
-         LexicalPackCatalogService enumerates installed packs by reading those JSON files
-         directly, so dropping them also drops the packs — and their CC-BY-SA-4.0 and
-         CC-BY-4.0 attribution — from the dictionary UI. Reclaiming the 94 MB means teaching
-         the catalog to enumerate from the database, which is a change to a user-visible
-         surface and to licence display, and not one to make at the end of a release phase.
-         Recorded in docs/language-engine-phase7-release-report.md as fix-soon-after-1.0. -->
+    <!-- Lexical resources, minus the raw source corpus under source/ (build input) and the two
+         JSON packs writelight-lexical-open.json / -en.json (94 MB). writelight-lexical.db carries
+         the same content, OfflineLexicalKnowledgeService opens it first, and since Dec 2026
+         LexicalPackCatalogService reads pack names and licences (CC-BY-SA-4.0 / CC-BY-4.0
+         attribution) from the database too. The JSON packs stay in the source tree. -->
     <Content Include="..\..\resources\lexical\**\*"
-             Exclude="..\..\resources\lexical\source\**\*"
+             Exclude="..\..\resources\lexical\source\**\*;..\..\resources\lexical\writelight-lexical-open.json;..\..\resources\lexical\writelight-lexical-en.json"
              Link="resources\lexical\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\resources\spelling\hunspell\**\*" Link="resources\spelling\hunspell\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- The ambience track the website plays, bundled so the desktop player has
          something to play out of the box and never reaches the network. -->
     <Content Include="..\..\resources\audio\**\*" Link="resources\audio\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Authorship and licence documents travel with every installation, in legal\. -->
+    <Content Include="..\..\LICENSE;..\..\NOTICE;..\..\COPYRIGHT.md;..\..\TRADEMARKS.md;..\..\docs\legal\EULA.ru.md" Link="legal\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Russian classics bundled into the library's «Рекомендации» folder. Built by
+         ai/scripts/classics (az.lib.ru, public domain) and stored as .wlbook (gzip JSON). -->
+    <Content Include="..\..\resources\books\**\*" Link="resources\books\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 
     <!-- Local offline language-engine runtime (internal ThirdParty bundle; not embedded as Resource) -->
     <Content Include="ThirdParty\LanguageEngine\6.4\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -159,6 +157,7 @@
          29.4 MB in total. Listed file by file rather than as a wildcard on purpose — the
          PUNC-A/B/C training checkpoints sit in the same directory and are 342 MB between
          them, and a recursive include would have shipped every one of them. -->
+    <Content Include="..\..\models\writelite-paronym\model.onnx;..\..\models\writelite-paronym\vocab.txt;..\..\models\writelite-paronym\paronym.json;..\..\models\writelite-paronym\forms.json" Link="models\writelite-paronym\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('..\..\models\writelite-paronym\model.onnx')" />
     <Content Include="..\..\models\writelite-punctuation\model.onnx;..\..\models\writelite-punctuation\vocab.txt;..\..\models\writelite-punctuation\punctuation.json" Link="models\writelite-punctuation\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('..\..\models\writelite-punctuation\model.onnx')" />
 
     <!-- Offline translator (Helsinki-NLP opus-mt ru-en / en-ru, CC-BY 4.0), int8 ONNX exported by

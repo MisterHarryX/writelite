@@ -10,6 +10,9 @@ using Button = System.Windows.Controls.Button;
 using FontFamily = System.Windows.Media.FontFamily;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using TextBlock = System.Windows.Controls.TextBlock;
+using Orientation = System.Windows.Controls.Orientation;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using Cursors = System.Windows.Input.Cursors;
 
 namespace WriteLite.Views.Pages;
 
@@ -57,13 +60,13 @@ public partial class SettingsPage
             if (!string.Equals(section, definition.Section, StringComparison.Ordinal))
             {
                 section = definition.Section;
-                ShortcutList.Children.Add(new TextBlock
+                var caption = new TextBlock
                 {
-                    Text = section,
-                    Style = TryFindResource("WlMonoLabel") as Style,
-                    Foreground = (Brush)FindResource("WlTextMuted"),
-                    Margin = new Thickness(0, 18, 0, 6)
-                });
+                    Text = section.ToUpperInvariant(),
+                    Margin = new Thickness(0, ShortcutList.Children.Count == 0 ? 16 : 22, 0, 8)
+                };
+                caption.SetResourceReference(StyleProperty, "WlSectionLabel");
+                ShortcutList.Children.Add(caption);
             }
 
             ShortcutList.Children.Add(BuildShortcutRow(definition));
@@ -72,7 +75,7 @@ public partial class SettingsPage
 
     private FrameworkElement BuildShortcutRow(ShortcutDefinition definition)
     {
-        var row = new Grid { Margin = new Thickness(0, 0, 0, 2) };
+        var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -100,22 +103,25 @@ public partial class SettingsPage
         {
             Text = scope,
             Style = TryFindResource("WlCaption") as Style,
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 2, 0, 0)
         });
 
         row.Children.Add(label);
 
+        // The combination drawn as keys. The button around it is invisible chrome: the keys are
+        // what is clicked, and while it listens they give way to «Нажмите сочетание…».
         var gesture = new Button
         {
-            Content = _shortcuts.GestureOf(definition.Id),
-            Style = TryFindResource("WlSecondaryButton") as Style,
-            MinWidth = 132,
+            Content = Keycaps(_shortcuts.GestureOf(definition.Id)),
+            Style = TryFindResource("WlTextButton") as Style,
+            Padding = new Thickness(6, 4, 6, 4),
             Margin = new Thickness(12, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             IsEnabled = definition.IsRebindable,
             Tag = definition.Id,
-            FontFamily = (FontFamily)FindResource("WlFontMono"),
-            FontSize = 12
+            Cursor = definition.IsRebindable ? Cursors.Hand : Cursors.Arrow,
+            ToolTip = definition.IsRebindable ? Strings.Shortcut_ClickHint : null
         };
 
         AutomationProperties.SetName(
@@ -130,7 +136,7 @@ public partial class SettingsPage
 
         var reset = new Button
         {
-            Content = "✕",
+            Content = "↺",
             Style = TryFindResource("WlIconButton") as Style,
             Width = 28,
             Height = 28,
@@ -156,15 +162,96 @@ public partial class SettingsPage
         Grid.SetColumn(reset, 2);
         row.Children.Add(reset);
 
-        return row;
+        // A card that lights up under the pointer, so the list reads as things to press.
+        var card = new Border
+        {
+            Child = row,
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 10, 10, 10),
+            Margin = new Thickness(0, 0, 0, 6),
+            BorderThickness = new Thickness(1),
+            Background = (Brush)FindResource("WlSurface"),
+            BorderBrush = (Brush)FindResource("WlLine"),
+        };
+        card.MouseEnter += (_, _) =>
+        {
+            card.Background = (Brush)FindResource("WlSurfaceHi");
+            card.BorderBrush = (Brush)FindResource("WlLineStrong");
+        };
+        card.MouseLeave += (_, _) =>
+        {
+            card.Background = (Brush)FindResource("WlSurface");
+            card.BorderBrush = (Brush)FindResource("WlLine");
+        };
+
+        return card;
     }
+
+    /// <summary>«Ctrl+Alt+W» as three keys.</summary>
+    private FrameworkElement Keycaps(string gesture)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        var parts = string.IsNullOrWhiteSpace(gesture)
+            ? [Strings.Shortcut_None]
+            : gesture.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (i > 0)
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "+",
+                    Margin = new Thickness(4, 0, 4, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = (Brush)FindResource("WlTextMuted")
+                });
+            }
+
+            panel.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1, 1, 1, 2),
+                BorderBrush = (Brush)FindResource("WlLineStrong"),
+                Background = (Brush)FindResource("WlRaised"),
+                Padding = new Thickness(8, 3, 8, 3),
+                MinWidth = 28,
+                Child = new TextBlock
+                {
+                    Text = parts[i],
+                    FontFamily = (FontFamily)FindResource("WlFontMono"),
+                    FontSize = 12,
+                    Foreground = (Brush)FindResource("WlText"),
+                    HorizontalAlignment = HorizontalAlignment.Center
+                }
+            });
+        }
+
+        return panel;
+    }
+
+    /// <summary>What a row shows while it listens for keys.</summary>
+    private FrameworkElement ListeningCaption() => new Border
+    {
+        CornerRadius = new CornerRadius(6),
+        BorderThickness = new Thickness(1),
+        BorderBrush = (Brush)FindResource("WlBrand"),
+        Background = (Brush)FindResource("WlRaised"),
+        Padding = new Thickness(10, 4, 10, 4),
+        Child = new TextBlock
+        {
+            Text = Strings.Shortcut_PressKeys,
+            Foreground = (Brush)FindResource("WlBrand"),
+            FontSize = 12
+        }
+    };
 
     private void BeginCapture(Button gesture, ShortcutDefinition definition)
     {
         if (!definition.IsRebindable) return;
 
         _capturing = gesture;
-        gesture.Content = Strings.Shortcut_PressKeys;
+        gesture.Content = ListeningCaption();
         gesture.Focus();
         ShowShortcutHint(string.Empty, isError: false);
     }
@@ -174,7 +261,7 @@ public partial class SettingsPage
         if (!ReferenceEquals(_capturing, gesture)) return;
 
         _capturing = null;
-        gesture.Content = _shortcuts.GestureOf(definition.Id);
+        gesture.Content = Keycaps(_shortcuts.GestureOf(definition.Id));
     }
 
     /// <summary>
@@ -214,7 +301,7 @@ public partial class SettingsPage
 
         if (!result.Succeeded)
         {
-            gesture.Content = _shortcuts.GestureOf(definition.Id);
+            gesture.Content = Keycaps(_shortcuts.GestureOf(definition.Id));
             ShowShortcutHint(result.Message, isError: true);
             return;
         }

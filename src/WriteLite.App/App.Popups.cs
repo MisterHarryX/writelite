@@ -63,7 +63,10 @@ public partial class App : System.Windows.Application
         if (!_settings.ShowCorrectionCards) return;
 
         var snapshot = _corrections?.LatestSnapshot;
-        if (snapshot is null || !snapshot.Target.IsEditable || !snapshot.ShowMainUi || !snapshot.Issues.Contains(args.Issue)
+        // No ShowMainUi gate: this is a click on a word the user saw underlined, and the click
+        // itself (caret moved, focus re-announced) is what flips the "show only while editing"
+        // state off. Gating on it refused exactly the clicks it was meant to serve.
+        if (snapshot is null || !snapshot.Target.IsEditable || !snapshot.Issues.Contains(args.Issue)
             || !TextCorrectionService.IsRangeValid(snapshot.Text, args.Issue.Start, args.Issue.Length)
             || (args.Issue.Length > 0 && !string.Equals(snapshot.Text.Substring(args.Issue.Start, args.Issue.Length), args.Issue.Original, StringComparison.Ordinal)))
         {
@@ -90,7 +93,15 @@ public partial class App : System.Windows.Application
         _lastPressPoint = physicalScreenPoint;
         // Decided at press time: a menu item closes its menu on release, so by the time the
         // release is handled the menu that was clicked may no longer be on screen.
-        _pressWasOnOwnSurface = IsOwnWindowAt(physicalScreenPoint, out _);
+        _pressWasOnOwnSurface = IsOwnWindowAt(physicalScreenPoint, out _pressSurface);
+        _pressIssue = null;
+        if (!_pressWasOnOwnSurface
+            && _settings.ShowCorrectionCards
+            && _inlineOverlay?.TryHitAt(physicalScreenPoint, out var pressed, out var pressedAnchor) == true
+            && pressed is not null)
+        {
+            _pressIssue = (pressed, pressedAnchor);
+        }
 
         // A click moves the caret: a completion chip offered for the old caret is stale.
         if (_pendingPrediction is not null) HidePrediction();
@@ -106,6 +117,9 @@ public partial class App : System.Windows.Application
 
     private System.Windows.Point _lastPressPoint;
     private bool _pressWasOnOwnSurface;
+    private string? _pressSurface;
+    private (TextIssue Issue, Rect Anchor)? _pressIssue;
+    private long _lastIssueClickTick;
 
     /// <summary>
     /// A click has gone through to the field. On an underlined word it opens that word's card —
@@ -119,9 +133,11 @@ public partial class App : System.Windows.Application
 
         // A click on one of WriteLite's own windows lying over the field (the panel, the
         // indicator) is not a click on the text under it.
-        if (_pressWasOnOwnSurface || IsOwnWindowAt(physicalScreenPoint, out _))
+        string? releaseSurface = null;
+        if (_pressWasOnOwnSurface || IsOwnWindowAt(physicalScreenPoint, out releaseSurface))
         {
-            CompatibilityLogger.Technical("inline-click-skipped", "reason=own-surface");
+            CompatibilityLogger.Technical("inline-click-skipped",
+                $"reason=own-surface window={_pressSurface ?? releaseSurface ?? "?"}");
             return;
         }
 
@@ -135,9 +151,23 @@ public partial class App : System.Windows.Application
         {
             // «Скрыть подсказки к исправлению»: the click only moves the caret.
         }
+        else if (_pressIssue is { } pressed)
+        {
+            // The word that was underlined when the button went down. The layer may be hidden
+            // by now — the click itself moved the caret — but the user aimed at what they saw.
+            _pressIssue = null;
+            _lastIssueClickTick = Environment.TickCount64;
+            _inlineOverlay.OpenIssue(pressed.Issue, pressed.Anchor);
+            return;
+        }
         else if (_inlineOverlay.TryClickAt(physicalScreenPoint))
         {
+            _lastIssueClickTick = Environment.TickCount64;
             return;
+        }
+        else
+        {
+            CompatibilityLogger.Technical("inline-click-miss", "reason=no-underline-at-press");
         }
 
         if (_corrections.IsCardOpen && _inlineOverlay.IsOverField(physicalScreenPoint))
@@ -160,17 +190,29 @@ public partial class App : System.Windows.Application
     /// this check, landed on the underline the same click had just brought back, and opened a
     /// card the user had not asked for.</para>
     /// </remarks>
+    /// <summary>
+    /// True when the window the user actually sees at this point is one of WriteLite's own.
+    /// </summary>
+    /// <remarks>
+    /// Asks Windows which window is on top there, rather than testing every WriteLite window's
+    /// rectangle. The rectangle test ignored z-order: with the main window open behind a
+    /// messenger, every click in the messenger landed "inside" it and was dropped as
+    /// own-surface, so underlined words stopped opening their cards. The click-through overlay
+    /// is invisible to <c>WindowFromPoint</c> and is skipped explicitly as well.
+    /// </remarks>
     private bool IsOwnWindowAt(System.Windows.Point physicalScreenPoint, out string? which)
     {
         which = null;
-        var x = (int)physicalScreenPoint.X;
-        var y = (int)physicalScreenPoint.Y;
+        var hit = WindowFromPoint(new NativePoint { X = (int)physicalScreenPoint.X, Y = (int)physicalScreenPoint.Y });
+        if (hit == IntPtr.Zero) return false;
+
+        var root = GetAncestor(hit, GaRoot);
+        if (root == IntPtr.Zero) root = hit;
+
         foreach (var source in System.Windows.PresentationSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>().ToArray())
         {
             if (source.IsDisposed || source.RootVisual is WriteLite.Views.InlineErrorOverlayWindow) continue;
-            var hwnd = source.Handle;
-            if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd) || !GetWindowRect(hwnd, out var rect)) continue;
-            if (x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom)
+            if (source.Handle == root || source.Handle == hit)
             {
                 which = source.RootVisual?.GetType().Name ?? "popup";
                 return true;
@@ -180,22 +222,20 @@ public partial class App : System.Windows.Application
         return false;
     }
 
+    private const uint GaRoot = 2;
+
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private struct NativeRect
+    private struct NativePoint
     {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
+        public int X;
+        public int Y;
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
-    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+    private static extern IntPtr WindowFromPoint(NativePoint point);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
-    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
-    private static extern bool IsWindowVisible(IntPtr hWnd);
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
     private void OnWheelScrolled(object? sender, System.Windows.Point physicalScreenPoint)
     {
@@ -206,6 +246,16 @@ public partial class App : System.Windows.Application
 
     private void OnWordDoubleClicked(object? sender, WordDoubleClickedEventArgs args)
     {
+        // A double-click on an underlined word: its first click has already opened the
+        // correction card, which is what the user wants for a misspelling. A dictionary card
+        // on top would cover it — or, for a word the dictionary does not know, replace it with
+        // nothing.
+        if (Environment.TickCount64 - _lastIssueClickTick < 900)
+        {
+            CompatibilityLogger.Technical("lexical-dblclick-ignored", "reason=underlined-word-card-open");
+            return;
+        }
+
         var snapshot = _corrections?.LatestSnapshot;
         var lexicalCardAvailable = _settings.LexicalCardEnabled
                                    && _lexicalKnowledge is not null
@@ -423,11 +473,7 @@ public partial class App : System.Windows.Application
             if (outcome.OfferCopyOnly)
             {
                 try { System.Windows.Clipboard.SetText(args.Replacement); } catch { /* ignore */ }
-                MessageBox.Show(
-                    Strings.App_ReplaceFailedCopied,
-                    "WriteLite",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                WriteLite.Views.Notice.Show(null, Strings.App_ReplaceFailedCopied);
             }
 
             return;

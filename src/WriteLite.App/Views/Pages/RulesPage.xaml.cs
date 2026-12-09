@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using WriteLite.Resources;
@@ -8,6 +8,7 @@ using TextBox = System.Windows.Controls.TextBox;
 using UserControl = System.Windows.Controls.UserControl;
 using Panel = System.Windows.Controls.Panel;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using Visual = System.Windows.Media.Visual;
 
 namespace WriteLite.Views.Pages;
 
@@ -49,24 +50,75 @@ public partial class RulesPage : UserControl
     {
         if (!string.IsNullOrEmpty(SearchBox.Text)) SearchBox.Text = string.Empty;
 
-        if (!_entries.TryGetValue(ruleId, out var target)) return false;
+        if (!_entries.ContainsKey(ruleId)) return false;
+
+        // Remembered, not just applied: the page re-renders whenever the mistake log changes —
+        // which accepting the very correction that sent the user here does — and a rebuild must
+        // come back with this entry open and the reader still looking at it.
+        _openRule = ruleId;
+        _openCase = errorCase;
+        RestoreOpenRule();
+        ScrollToOpenRule();
+        return true;
+    }
+
+    private string? _openRule;
+    private ErrorCase? _openCase;
+
+    /// <summary>Opens the remembered entry (and only it) with its «Ваш случай».</summary>
+    private void RestoreOpenRule()
+    {
+        if (_openRule is null || !_entries.TryGetValue(_openRule, out var target)) return;
+
+        foreach (var (id, entry) in _entries)
+        {
+            if (!string.Equals(id, _openRule, StringComparison.OrdinalIgnoreCase))
+            {
+                entry.Details.Visibility = Visibility.Collapsed;
+            }
+        }
 
         foreach (var other in _cases.Values) other.Visibility = Visibility.Collapsed;
-        if (errorCase is not null && _cases.TryGetValue(ruleId, out var caseHost))
+        if (_openCase is not null && _cases.TryGetValue(_openRule, out var caseHost))
         {
-            FillCase(caseHost, errorCase);
+            FillCase(caseHost, _openCase);
             caseHost.Visibility = Visibility.Visible;
         }
 
         target.Details.Visibility = Visibility.Visible;
-        Dispatcher.BeginInvoke(
-            System.Windows.Threading.DispatcherPriority.Loaded,
-            new Action(() =>
+    }
+
+    /// <summary>
+    /// Puts the open entry's title at the top of the list.
+    /// </summary>
+    /// <remarks>
+    /// Measured from the entry's real position in the scrolled content rather than asked for
+    /// with <c>BringIntoView</c>, which scrolls the minimum distance and so left the entry at
+    /// the bottom edge — or nowhere, when it ran before the page had been laid out after the
+    /// card switched to it. Tried again once the window is idle, for that second case.
+    /// </remarks>
+    private void ScrollToOpenRule()
+    {
+        void Scroll()
+        {
+            if (_openRule is null || !_entries.TryGetValue(_openRule, out var target) || ListScroll.Content is not Visual content)
             {
-                target.Entry.BringIntoView(new Rect(0, 0, target.Entry.ActualWidth, Math.Min(target.Entry.ActualHeight, 320)));
-                (target.Entry as Panel)?.Children.OfType<Button>().FirstOrDefault()?.Focus();
-            }));
-        return true;
+                return;
+            }
+
+            ListScroll.UpdateLayout();
+            if (!target.Entry.IsVisible || !content.IsAncestorOf(target.Entry))
+            {
+                return;
+            }
+
+            var top = target.Entry.TransformToAncestor(content).Transform(new System.Windows.Point(0, 0)).Y;
+            ListScroll.ScrollToVerticalOffset(Math.Max(0, top - 8));
+            (target.Entry as Panel)?.Children.OfType<Button>().FirstOrDefault()?.Focus();
+        }
+
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(Scroll));
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, new Action(Scroll));
     }
 
     /// <summary>True when the entry for <paramref name="ruleId"/> is open. For tests.</summary>
@@ -85,7 +137,19 @@ public partial class RulesPage : UserControl
         _mistakes = log;
         log.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
         {
-            if (string.IsNullOrEmpty(SearchBox.Text)) Render(_reference.Sections);
+            if (!string.IsNullOrEmpty(SearchBox.Text)) return;
+
+            // A rebuild keeps what the reader is looking at: the open entry, and where it is.
+            var offset = ListScroll.VerticalOffset;
+            Render(_reference.Sections);
+            if (_openRule is not null)
+            {
+                ScrollToOpenRule();
+            }
+            else
+            {
+                ListScroll.ScrollToVerticalOffset(offset);
+            }
         });
         if (string.IsNullOrEmpty(SearchBox.Text)) Render(_reference.Sections);
     }
@@ -173,6 +237,7 @@ public partial class RulesPage : UserControl
         }
 
         EmptyText.Visibility = sections.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RestoreOpenRule();
     }
 
     private FrameworkElement BuildEntry(RuleReferenceEntry rule)
@@ -210,7 +275,16 @@ public partial class RulesPage : UserControl
         ((Panel)details).Children.Insert(0, caseHost);
         _cases[rule.RuleId] = caseHost;
         toggle.Click += (_, _) =>
-            details.Visibility = details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        {
+            var open = details.Visibility != Visibility.Visible;
+            details.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            if (!open && string.Equals(_openRule, rule.RuleId, StringComparison.OrdinalIgnoreCase))
+            {
+                _openRule = null;
+                _openCase = null;
+                caseHost.Visibility = Visibility.Collapsed;
+            }
+        };
 
         var entry = new StackPanel();
         entry.Children.Add(toggle);
@@ -251,9 +325,13 @@ public partial class RulesPage : UserControl
         reason.SetResourceReference(TextBlock.ForegroundProperty, "WlText");
         body.Children.Add(reason);
 
-        var rule = new TextBlock { Text = "Правило: " + errorCase.Lesson.Summary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        rule.SetResourceReference(StyleProperty, "WlCaption");
-        body.Children.Add(rule);
+        // The rule line only when it says something the reason did not.
+        if (!string.Equals(errorCase.Lesson.Summary?.Trim(), errorCase.Reason?.Trim(), StringComparison.CurrentCultureIgnoreCase))
+        {
+            var rule = new TextBlock { Text = "Правило: " + errorCase.Lesson.Summary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+            rule.SetResourceReference(StyleProperty, "WlCaption");
+            body.Children.Add(rule);
+        }
 
         host.Child = body;
     }

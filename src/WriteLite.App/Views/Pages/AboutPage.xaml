@@ -1,0 +1,80 @@
+<UserControl x:Class="WriteLite.Views.Pages.AboutPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:WriteLite.Controls"
+             Background="{DynamicResource WlBgBase}"
+             FontFamily="{DynamicResource WlFont}">
+    <!--
+        «О программе». A picture, who WriteLite is for, three things it promises, and the
+        version. No links out: the third-party notices still ship next to the program, as
+        the licences require, but the page no longer sends people to a file or a site they
+        have no use for.
+    -->
+    <ScrollViewer Style="{DynamicResource WlScrollViewer}" Padding="0">
+        <StackPanel MaxWidth="720" Margin="40,36,40,44">
+
+            <Image Source="{DynamicResource WlArtBook}" Width="280" Height="210" HorizontalAlignment="Center" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
+                <controls:WriteLiteLogo LogoSize="30" VerticalAlignment="Center" />
+                <TextBlock Text="WriteLite" Style="{DynamicResource WlDisplay}" FontSize="30"
+                           Margin="12,0,0,0" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <TextBlock Text="Грамотный текст — там, где вы печатаете."
+                       Style="{DynamicResource WlBodyLarge}" Foreground="{DynamicResource WlTextSecondary}"
+                       HorizontalAlignment="Center" Margin="0,10,0,0" />
+
+            <TextBlock Style="{DynamicResource WlBody}" Foreground="{DynamicResource WlTextSecondary}"
+                       TextWrapping="Wrap" TextAlignment="Center" LineHeight="24"
+                       MaxWidth="560" HorizontalAlignment="Center" Margin="0,22,0,0"
+                       Text="WriteLite сидит рядом с вами в мессенджерах, почте, браузере и в своём редакторе. Он замечает опечатки, пропущенные запятые и неудачные слова, а главное — объясняет, почему так пишется, чтобы в следующий раз подсказка уже не понадобилась." />
+
+            <UniformGrid Columns="3" Margin="0,34,-14,0">
+                <Border Style="{DynamicResource WlCard}" CornerRadius="12" Padding="16,16" Margin="0,0,14,0">
+                    <StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="#1FEC6C08" HorizontalAlignment="Left">
+                            <Path Style="{DynamicResource WlIcon}" Data="{DynamicResource WlIconEditor}" Stroke="{DynamicResource WlBrand}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Style="{DynamicResource WlCardTitle}" Text="Пишет вместе с вами" Margin="0,12,0,0" />
+                        <TextBlock Style="{DynamicResource WlCaption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="Подсказки появляются прямо в том окне, где вы печатаете." />
+                    </StackPanel>
+                </Border>
+                <Border Style="{DynamicResource WlCard}" CornerRadius="12" Padding="16,16" Margin="0,0,14,0">
+                    <StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="#1FEC6C08" HorizontalAlignment="Left">
+                            <Path Style="{DynamicResource WlIcon}" Data="{DynamicResource WlIconBookmark}" Stroke="{DynamicResource WlBrand}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Style="{DynamicResource WlCardTitle}" Text="Учит правилам" Margin="0,12,0,0" />
+                        <TextBlock Style="{DynamicResource WlCaption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="У каждой правки есть короткое объяснение и пример из справочника." />
+                    </StackPanel>
+                </Border>
+                <Border Style="{DynamicResource WlCard}" CornerRadius="12" Padding="16,16" Margin="0,0,14,0">
+                    <StackPanel>
+                        <Border Width="36" Height="36" CornerRadius="10" Background="#1FEC6C08" HorizontalAlignment="Left">
+                            <Path Style="{DynamicResource WlIcon}" Data="{DynamicResource WlIconPrivacy}" Stroke="{DynamicResource WlBrand}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Style="{DynamicResource WlCardTitle}" Text="Всё остаётся у вас" Margin="0,12,0,0" />
+                        <TextBlock Style="{DynamicResource WlCaption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Text="Проверка и умные функции работают без интернета, на этом компьютере." />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <TextBlock x:Name="VersionText" Style="{DynamicResource WlMonoLabel}" Foreground="{DynamicResource WlTextMuted}"
+                       HorizontalAlignment="Center" Margin="0,34,0,0" />
+            <TextBlock Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}"
+                       HorizontalAlignment="Center" Margin="0,6,0,0"
+                       Text="Сделано с заботой о русском языке ♥" />
+            <!-- Authorship, stated where every user can see it (see COPYRIGHT.md). -->
+            <TextBlock Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}"
+                       HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="560" Margin="0,18,0,0"
+                       Text="© 2026 Ставицкий Сергей Сергеевич — автор и правообладатель WriteLite.&#x0a;Исходный код — Apache License 2.0. Сторонние компоненты — по их лицензиям (THIRD_PARTY_NOTICES.txt в папке программы). Пользовательское соглашение — на сайте writelite-web.vercel.app/ru/terms." />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

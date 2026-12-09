@@ -1,4 +1,4 @@
-using WriteLite.Models;
+﻿using WriteLite.Models;
 
 namespace WriteLite.Services.Spelling;
 
@@ -28,7 +28,101 @@ public static class EnglishSpelling
     {
         var lexicon = Lexicon.Value;
         if (!lexicon.IsReady) return true;
-        return lexicon.ContainsExact(word) || lexicon.ContainsExact(word.ToLowerInvariant());
+        if (lexicon.ContainsExact(word) || lexicon.ContainsExact(word.ToLowerInvariant())) return true;
+
+        // Only en_US ships, so British spelling — «colour», «centre», «cancelled»,
+        // «organise», «catalogue» — read as typos and were even auto-"fixed" to American.
+        // A British form is accepted when its American counterpart is a known word.
+        foreach (var american in AmericanCounterparts(word.ToLowerInvariant()))
+        {
+            if (lexicon.ContainsExact(american)) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The American spellings a British word may correspond to.</summary>
+    internal static IEnumerable<string> AmericanCounterparts(string word)
+    {
+        if (word.Length < 4) yield break;
+
+        // colour → color, neighbours → neighbors, favourite → favorite
+        if (word.Contains("our", StringComparison.Ordinal))
+            yield return word.Replace("our", "or", StringComparison.Ordinal);
+        // centre → center, theatres → theaters. A listed set: a general «re → er» would also
+        // accept swapped-letter typos such as «aftre» or «othre».
+        if (BritishRe.Contains(word))
+            yield return word.EndsWith("res", StringComparison.Ordinal) ? word[..^3] + "ers" : word[..^2] + "er";
+        // cancelled → canceled, travelling → traveling, jeweller → jeweler. Only before
+        // these endings: a bare «ll → l» would accept the real typo «untill».
+        foreach (var (british, american) in DoubledL)
+        {
+            if (word.EndsWith(british, StringComparison.Ordinal) && word.Length > british.Length + 2)
+                yield return word[..^british.Length] + american;
+        }
+        // organise → organize, realised → realized, organisation → organization
+        foreach (var (british, american) in IseEndings)
+        {
+            if (word.EndsWith(british, StringComparison.Ordinal) && word.Length > british.Length + 2)
+                yield return word[..^british.Length] + american;
+        }
+        // catalogue → catalog, dialogue → dialog
+        if (word.EndsWith("ogue", StringComparison.Ordinal))
+            yield return word[..^2];
+        // defence → defense, licence → license, offences → offenses
+        if (word.EndsWith("ence", StringComparison.Ordinal))
+            yield return word[..^4] + "ense";
+        if (word.EndsWith("ences", StringComparison.Ordinal))
+            yield return word[..^5] + "enses";
+        // grey, programme, aluminium, tyre are single words; listed rather than ruled
+        switch (word)
+        {
+            case "grey": yield return "gray"; break;
+            case "programme": yield return "program"; break;
+            case "programmes": yield return "programs"; break;
+            case "tyre": yield return "tire"; break;
+            case "tyres": yield return "tires"; break;
+            case "aluminium": yield return "aluminum"; break;
+            case "cheque": yield return "check"; break;
+            case "kerb": yield return "curb"; break;
+        }
+    }
+
+    private static readonly HashSet<string> BritishRe = new(StringComparer.Ordinal)
+    {
+        "centre", "centres", "theatre", "theatres", "metre", "metres", "litre", "litres",
+        "fibre", "fibres", "calibre", "sabre", "spectre", "sombre", "lustre", "meagre",
+        "kilometre", "kilometres", "centimetre", "centimetres", "millimetre", "millimetres",
+        "manoeuvre", "manoeuvres", "goitre", "mitre", "ochre", "sceptre", "louvre",
+    };
+
+    private static readonly (string British, string American)[] DoubledL =
+    [
+        ("lled", "led"), ("lling", "ling"), ("ller", "ler"), ("llers", "lers"), ("llery", "lery"),
+    ];
+
+    private static readonly (string British, string American)[] IseEndings =
+    [
+        ("ise", "ize"), ("ised", "ized"), ("ises", "izes"), ("ising", "izing"),
+        ("isation", "ization"), ("isations", "izations"), ("iser", "izer"), ("isers", "izers"),
+        ("yse", "yze"), ("ysed", "yzed"), ("yses", "yzes"), ("ysing", "yzing"),
+    ];
+
+    /// <summary>
+    /// True when the word is the stem of a contraction: «doesn» in «doesn't», «couldn» in
+    /// «couldn’t». The tokenizer stops at the apostrophe, so the stem used to be checked on
+    /// its own and reported as a typo.
+    /// </summary>
+    internal static bool IsContractionStem(string text, int start, string word)
+    {
+        var end = start + word.Length;
+        if (end + 1 >= text.Length) return false;
+        if (text[end] is not ('\'' or '’' or 'ʼ')) return false;
+        if (!char.IsLetter(text[end + 1])) return false;
+
+        var tail = new string(text.Skip(end + 1).TakeWhile(char.IsLetter).ToArray());
+        return IsKnown(word + "'" + tail) || IsKnown(word + tail)
+               || tail.Equals("t", StringComparison.OrdinalIgnoreCase) && word.EndsWith("n", StringComparison.OrdinalIgnoreCase);
     }
 
     public static TextIssue? TryCreateIssue(
@@ -40,6 +134,7 @@ public static class EnglishSpelling
     {
         if (word.Length < 2) return null;
         if (word.All(char.IsUpper)) return null;
+        if (IsContractionStem(text, start, word)) return null;
         // Capitalised words are names more often than typos («Dmitry», «Figma»); the language
         // engine still checks them with its own, context-aware speller.
         if (char.IsUpper(word[0])) return null;

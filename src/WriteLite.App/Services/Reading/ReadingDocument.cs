@@ -1,136 +1,171 @@
 ﻿using System.Windows;
 using System.Windows.Documents;
-using System.Windows.Media;
-using WriteLite.Documents;
 using WriteLite.Documents.Model;
-using WlParagraph = WriteLite.Documents.Model.DocumentParagraph;
-using WlTable = WriteLite.Documents.Model.DocumentTable;
 using WpfParagraph = System.Windows.Documents.Paragraph;
-using WpfTableRow = System.Windows.Documents.TableRow;
 using WpfTableCell = System.Windows.Documents.TableCell;
+using WpfTableRow = System.Windows.Documents.TableRow;
 
 namespace WriteLite.Services.Reading;
 
 /// <summary>
-/// A book prepared for reading: the rendered document, its plain text, and the map
-/// between the two.
+/// A book prepared for reading: its text, and the part of it that is on screen right now.
 /// </summary>
 /// <remarks>
-/// Everything the reader saves — a highlight, an annotation, a bookmark, the place it
-/// stopped — is a character offset into <see cref="Text"/>. That is the only
-/// coordinate that means the same thing across sessions: a <see cref="TextPointer"/>
-/// dies with its <see cref="FlowDocument"/>, and a page number does not exist in a
-/// reflowing canvas. This type owns the translation in both directions.
+/// <para>Everything the reader saves — a highlight, an annotation, a bookmark, the place it
+/// stopped — is a character offset into <see cref="Text"/>. This type turns such an offset
+/// into a position in the rendered <see cref="Flow"/> and back.</para>
 ///
-/// The text is built while the document is built, run by run, so the mapping is
-/// exact rather than reconstructed afterwards. Paragraph breaks, cell breaks and row
-/// breaks occupy an offset each without belonging to any run; <see cref="PointerAt"/>
-/// resolves such a gap to the start of the next run, which is where a reader would
-/// expect to land anyway.
+/// <para><b>Only a window of the book is rendered.</b> The book itself is a
+/// <see cref="BookContent"/>: plain data, built off the UI thread. <see cref="Render"/> turns a
+/// range of it — in the reader, one page — into WPF blocks. That is the whole performance
+/// story: opening a 700-page book creates a page's worth of objects instead of a book's worth,
+/// and changing the type size, leading or measure re-lays out one page instead of all of them.
+/// Offsets outside the window still resolve: <see cref="PointerAt"/> clamps to the window's
+/// edge and <see cref="RangeFor"/> returns the part that is on screen, or nothing.</para>
 ///
-/// Structure and typography are deliberately separate. <see cref="Build"/> creates the
-/// runs, the text and the offset map — everything that depends on the *book*. Every
-/// number that depends on the reader's *type size* is applied afterwards by
-/// <see cref="ApplyTypography"/>, which walks a recorded list of blocks and rewrites
-/// their metrics in place. That is what makes changing the type size cost a relayout
-/// instead of a re-import: no run is recreated, so no <see cref="TextPointer"/>, no
-/// offset and no painted mark is invalidated by it.
+/// <para>Structure and typography stay separate, as before: rendering creates the runs and the
+/// offset map; <see cref="ApplyTypography"/> rewrites size-dependent metrics on the blocks that
+/// exist, so no run — and no painted mark — is recreated by a change of type size.</para>
 /// </remarks>
 public sealed class ReadingDocument
 {
     private readonly List<Span> _spans = [];
     private readonly Dictionary<Run, Span> _byRun = [];
-    private readonly List<int> _blockStarts = [];
     private readonly List<TypographyTarget> _typography = [];
 
-    private ReadingDocument(FlowDocument flow)
+    private ReadingDocument(BookContent content)
     {
-        Flow = flow;
+        Content = content;
+        Flow = new FlowDocument
+        {
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+            PagePadding = new Thickness(0),
+            TextAlignment = TextAlignment.Left
+        };
     }
 
+    public BookContent Content { get; }
+
+    /// <summary>The rendered window. The same instance for the life of the document.</summary>
     public FlowDocument Flow { get; }
 
     /// <summary>The type settings currently applied to <see cref="Flow"/>.</summary>
     public ReaderTypography Typography { get; private set; } = ReaderTypography.Default;
 
     /// <summary>The whole book as one string. Every stored coordinate indexes into this.</summary>
-    public string Text { get; private set; } = string.Empty;
+    public string Text => Content.Text;
 
-    /// <summary>Offset at which each top-level block begins, for the coarse anchor fallback.</summary>
-    public IReadOnlyList<int> BlockStarts => _blockStarts;
+    /// <summary>Offset at which each paragraph-like unit begins, for the coarse anchor fallback.</summary>
+    public IReadOnlyList<int> BlockStarts => Content.BlockStarts;
 
-    public int Length => Text.Length;
+    public int Length => Content.Length;
 
     /// <summary>Number of paragraph-like blocks, shown as the reader's "location" count.</summary>
     public int BlockCount => BlockStarts.Count;
 
+    /// <summary>The book's headings in reading order, for the table of contents.</summary>
+    public IReadOnlyList<(int Offset, int Level, string Title)> Headings => Content.Headings;
+
+    /// <summary>First offset of the rendered window.</summary>
+    public int WindowStart { get; private set; }
+
+    /// <summary>Offset just past the rendered window.</summary>
+    public int WindowEnd { get; private set; }
+
     // ── Building ─────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Lays a document model out for reading.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately not the editor's <c>FlowDocumentBridge</c>. The editor renders a
-    /// document to be changed — page geometry, exact point sizes, the fonts the file
-    /// asked for — while a reader renders it to be read: one measure, one type size
-    /// the reader chose, and headings that keep the structure legible. Reusing the
-    /// editor's layout would drag page margins and embedded fonts into a surface whose
-    /// entire job is to calm the text down.
-    /// </remarks>
-    public static ReadingDocument Build(WlDocument document, ReaderTypography typography)
+    /// <summary>Prepares a book for reading without rendering any of it yet.</summary>
+    public static ReadingDocument Create(BookContent content, ReaderTypography? typography = null)
     {
-        ArgumentNullException.ThrowIfNull(document);
-
-        var flow = new FlowDocument
-        {
-            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
-            PagePadding = new Thickness(0),
-            TextAlignment = TextAlignment.Left
-        };
-
-        var reading = new ReadingDocument(flow);
-        var text = new System.Text.StringBuilder();
-        var numbering = new Dictionary<int, int>();
-
-        foreach (var block in document.Blocks)
-        {
-            switch (block)
-            {
-                case WlParagraph paragraph:
-                    reading.AppendParagraph(flow.Blocks, paragraph, text, numbering);
-                    break;
-
-                case WlTable table:
-                    reading.AppendTable(flow.Blocks, table, text);
-                    numbering.Clear();
-                    break;
-
-                case PageBreak:
-                    reading.AppendSeparator(flow.Blocks, text);
-                    numbering.Clear();
-                    break;
-            }
-        }
-
-        reading.Text = text.ToString();
-        reading.ApplyTypography(typography);
+        ArgumentNullException.ThrowIfNull(content);
+        var reading = new ReadingDocument(content);
+        reading.Typography = (typography ?? ReaderTypography.Default).Clamped();
         return reading;
     }
 
     /// <summary>
-    /// Re-sets every type-derived measurement on the already-built document.
+    /// Converts an imported document and renders all of it. For small documents and tests;
+    /// the reader renders a page at a time through <see cref="Create"/> and <see cref="Render"/>.
+    /// </summary>
+    public static ReadingDocument Build(WlDocument document, ReaderTypography typography)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var reading = Create(BookContent.FromDocument(document), typography);
+        reading.RenderAll();
+        return reading;
+    }
+
+    /// <summary>Renders the whole book. Fine for a short document; the reader never needs it.</summary>
+    public void RenderAll() => RenderBlocks(0, Content.Blocks.Count - 1);
+
+    /// <summary>
+    /// Renders the blocks that overlap the character range [<paramref name="from"/>, <paramref name="to"/>).
+    /// </summary>
+    public void Render(int from, int to)
+    {
+        if (Content.Blocks.Count == 0)
+        {
+            RenderBlocks(0, -1);
+            return;
+        }
+
+        var first = Content.BlockIndexAt(Math.Max(0, from));
+        var last = Content.BlockIndexAt(Math.Max(from, to - 1));
+        RenderBlocks(first, last);
+    }
+
+    /// <summary>True when the character at <paramref name="offset"/> is in the rendered window.</summary>
+    public bool IsRendered(int offset) => _spans.Count > 0 && offset >= WindowStart && offset <= WindowEnd;
+
+    private void RenderBlocks(int first, int last)
+    {
+        Flow.Blocks.Clear();
+        _spans.Clear();
+        _byRun.Clear();
+        _typography.Clear();
+
+        if (Content.Blocks.Count == 0 || last < first)
+        {
+            WindowStart = 0;
+            WindowEnd = 0;
+            ApplyTypography(Typography);
+            return;
+        }
+
+        first = Math.Clamp(first, 0, Content.Blocks.Count - 1);
+        last = Math.Clamp(last, first, Content.Blocks.Count - 1);
+
+        for (var index = first; index <= last; index++)
+        {
+            var block = Content.Blocks[index];
+            switch (block.Kind)
+            {
+                case BookBlockKind.Table:
+                    AppendTable(block);
+                    break;
+
+                case BookBlockKind.Separator:
+                    AppendSeparator(block);
+                    break;
+
+                default:
+                    AppendParagraph(block);
+                    break;
+            }
+        }
+
+        WindowStart = Content.Blocks[first].Start;
+        WindowEnd = Content.Blocks[last].End;
+        ApplyTypography(Typography);
+    }
+
+    /// <summary>
+    /// Re-sets every type-derived measurement on the rendered blocks.
     /// </summary>
     /// <remarks>
-    /// The entire point of the reader's performance story. Changing the type size is a
-    /// visual preference, not a change to the book, so it must not reach the importer,
-    /// the disk or the offset map. This walks a list recorded during
-    /// <see cref="Build"/> — one entry per block that has a size-dependent metric — and
-    /// writes the new numbers onto the existing WPF objects. The runs, and therefore
-    /// every offset, pointer and painted highlight, are untouched; WPF re-lays the
-    /// document out and nothing else happens.
-    ///
-    /// Cost is O(blocks) with no allocation per run, against O(file) plus a full
-    /// re-parse for the rebuild it replaces.
+    /// Changing the type size is a visual preference, not a change to the book, so it must not
+    /// reach the importer, the disk or the offset map. Cost is one pass over the blocks on
+    /// screen, with no allocation per run.
     /// </remarks>
     public void ApplyTypography(ReaderTypography? typography)
     {
@@ -148,19 +183,32 @@ public sealed class ReadingDocument
             {
                 if (target.HeadingLevel > 0)
                 {
-                    // Scaled from the reader's own size rather than from the point sizes
-                    // in the file, so a book whose H1 is 36 pt does not shout at 14.
+                    // Scaled from the reader's own size rather than from the point sizes in
+                    // the file, so a book whose H1 is 36 pt does not shout at 14.
                     var headingSize = size * HeadingScale(target.HeadingLevel);
                     paragraph.FontSize = headingSize;
                     paragraph.LineHeight = headingSize * 1.25;
                 }
+                else if (target.Role == TypographyRole.Quote)
+                {
+                    paragraph.FontSize = size * 0.94;
+                    paragraph.LineHeight = size * 0.94 * settings.LineSpacing;
+                }
+
+                paragraph.TextIndent = target.Role == TypographyRole.BookBody ? size * 1.5 : 0;
 
                 paragraph.Margin = target.Role switch
                 {
                     TypographyRole.ListItem => new Thickness(
                         (size * 1.6 * (target.ListLevel + 1)) + target.IndentDip, 0, 0, size * 0.4),
                     TypographyRole.Heading => new Thickness(
-                        target.IndentDip, size * 1.6, 0, size * 0.5),
+                        target.IndentDip, size * 1.6, 0, size * 0.7),
+                    TypographyRole.Quote => new Thickness(
+                        size * 3 + target.IndentDip, size * 0.4, size * 1.5, size * 1.1),
+                    TypographyRole.Verse => new Thickness(
+                        size * 2 + target.IndentDip, 0, 0, size * 0.9),
+                    TypographyRole.BookBody => new Thickness(target.IndentDip, 0, 0, size * 0.3),
+                    TypographyRole.Separator => new Thickness(0, size * 1.2, 0, size * 1.2),
                     _ => new Thickness(target.IndentDip, 0, 0, size * 0.85)
                 };
 
@@ -189,126 +237,134 @@ public sealed class ReadingDocument
         _ => 1.0
     };
 
-    private void AppendParagraph(
-        BlockCollection target,
-        WlParagraph source,
-        System.Text.StringBuilder text,
-        Dictionary<int, int> numbering)
+    private void AppendParagraph(BookBlock block)
     {
         var paragraph = new WpfParagraph
         {
-            TextAlignment = source.Format.Alignment == TextAlign.Justify
-                ? TextAlignment.Justify
-                : TextAlignment.Left
+            TextAlignment = block.Alignment switch
+            {
+                TextAlign.Justify => TextAlignment.Justify,
+                TextAlign.Center => TextAlignment.Center,
+                TextAlign.Right => TextAlignment.Right,
+                _ => TextAlignment.Left
+            }
         };
 
-        // The role, not the numbers. ApplyTypography turns this into margins and sizes,
-        // and can do so again whenever the reader changes the type size. The two are
-        // separate because a list item's spacing and a heading's type size are
-        // independent answers: a heading that is also a list item keeps heading type
-        // and takes list spacing, which is what the original layout did.
-        var headingLevel = 0;
-        var role = TypographyRole.Body;
-        var listLevel = 0;
-
-        if (source.IsHeading)
+        var role = block.Kind switch
         {
-            headingLevel = Math.Clamp(source.OutlineLevel ?? 1, 1, 6);
-            role = TypographyRole.Heading;
+            BookBlockKind.Heading => TypographyRole.Heading,
+            BookBlockKind.ListItem => TypographyRole.ListItem,
+            BookBlockKind.Quote => TypographyRole.Quote,
+            BookBlockKind.Verse => TypographyRole.Verse,
+            _ when block.Alignment == TextAlign.Justify => TypographyRole.BookBody,
+            _ => TypographyRole.Body
+        };
+
+        if (block.Kind == BookBlockKind.Heading)
+        {
             paragraph.FontWeight = FontWeights.Medium;
-            numbering.Clear();
+        }
+        else if (block.Kind == BookBlockKind.Quote)
+        {
+            paragraph.FontStyle = FontStyles.Italic;
+        }
+        else if (block.Kind == BookBlockKind.Verse)
+        {
+            paragraph.TextAlignment = TextAlignment.Left;
         }
 
-        if (source.List is { } list)
+        _typography.Add(TypographyTarget.ForParagraph(
+            paragraph,
+            role,
+            block.Kind == BookBlockKind.Heading ? Math.Clamp(block.Level, 1, 6) : 0,
+            block.Kind == BookBlockKind.ListItem ? block.Level : 0,
+            block.IndentDip));
+
+        AddInlines(paragraph, block);
+        Flow.Blocks.Add(paragraph);
+    }
+
+    /// <summary>
+    /// Splits a block's text at style boundaries and line breaks, one run per piece.
+    /// </summary>
+    private void AddInlines(WpfParagraph paragraph, BookBlock block)
+    {
+        var text = block.Text;
+        if (text.Length == 0)
         {
-            role = TypographyRole.ListItem;
-            listLevel = list.Level;
+            // An empty paragraph still occupies its offset; without a run there would be
+            // nothing to anchor to and the spacing would collapse.
+            AddRun(paragraph, string.Empty, block.Start, BookRunStyle.None);
+            return;
         }
 
-        // Indentation authored in the file is in points and does not scale with the
-        // reader's preference, so it is carried as a fixed offset rather than rebuilt.
-        var indentDip = source.Format.IndentLeftPt > 0 ? source.Format.IndentLeftPt * 96 / 72 : 0;
-
-        _typography.Add(TypographyTarget.ForParagraph(paragraph, role, headingLevel, listLevel, indentDip));
-
-        if (_blockStarts.Count > 0)
+        var boundaries = new SortedSet<int> { 0, text.Length };
+        if (block.Spans is { } spans)
         {
-            // The break between blocks is one character in the flattened text and
-            // belongs to no run — the gap PointerAt knows how to step over.
-            text.Append('\n');
-        }
-
-        _blockStarts.Add(text.Length);
-
-        if (source.List is { } bullet)
-        {
-            var marker = bullet.Kind == ListKind.Numbered
-                ? $"{Next(numbering, bullet.Level)}. "
-                : "• ";
-            AddRun(paragraph, marker, text, muted: true);
-        }
-        else
-        {
-            numbering.Clear();
-        }
-
-        foreach (var inline in source.Inlines)
-        {
-            switch (inline)
+            foreach (var span in spans)
             {
-                case TextRun run when run.Text.Length > 0:
-                    AddRun(paragraph, run.Text, text, format: run.Format);
-                    break;
+                boundaries.Add(Math.Clamp(span.Start, 0, text.Length));
+                boundaries.Add(Math.Clamp(span.Start + span.Length, 0, text.Length));
+            }
+        }
 
-                case HyperlinkRun link when link.Text.Length > 0:
-                    AddRun(paragraph, link.Text, text, link: true);
-                    break;
+        var edges = boundaries.ToArray();
+        for (var index = 0; index + 1 < edges.Length; index++)
+        {
+            var start = edges[index];
+            var end = edges[index + 1];
+            if (end <= start)
+            {
+                continue;
+            }
 
-                case LineBreakRun:
-                    // A hard break costs one character so the text keeps its shape,
-                    // and the LineBreak element itself carries no run.
-                    paragraph.Inlines.Add(new LineBreak());
-                    text.Append('\n');
-                    break;
+            var style = BookRunStyle.None;
+            if (block.Spans is { } covering)
+            {
+                foreach (var span in covering)
+                {
+                    if (span.Start <= start && span.Start + span.Length >= end)
+                    {
+                        style |= span.Style;
+                    }
+                }
+            }
 
-                case ImageRun image when !string.IsNullOrWhiteSpace(image.Description):
-                    AddRun(paragraph, image.Description!, text, muted: true);
+            // A hard break costs one character so the text keeps its shape, and the
+            // LineBreak element itself carries no run.
+            var cursor = start;
+            while (cursor < end)
+            {
+                var newline = text.IndexOf('\n', cursor, end - cursor);
+                var pieceEnd = newline < 0 ? end : newline;
+                if (pieceEnd > cursor)
+                {
+                    AddRun(paragraph, text[cursor..pieceEnd], block.Start + cursor, style);
+                }
+
+                if (newline < 0)
+                {
                     break;
+                }
+
+                paragraph.Inlines.Add(new LineBreak());
+                cursor = newline + 1;
             }
         }
 
         if (paragraph.Inlines.Count == 0)
         {
-            // An empty paragraph still occupies its offset; without a run there would
-            // be nothing to anchor to and the spacing would collapse.
-            AddRun(paragraph, string.Empty, text);
+            AddRun(paragraph, string.Empty, block.Start, BookRunStyle.None);
         }
-
-        target.Add(paragraph);
     }
 
-    private static int Next(Dictionary<int, int> numbering, int level)
-    {
-        numbering.TryGetValue(level, out var current);
-        numbering[level] = current + 1;
-
-        foreach (var deeper in numbering.Keys.Where(key => key > level).ToList())
-        {
-            numbering.Remove(deeper);
-        }
-
-        return current + 1;
-    }
-
-    private void AppendTable(
-        BlockCollection target,
-        WlTable source,
-        System.Text.StringBuilder text)
+    private void AppendTable(BookBlock block)
     {
         var table = new Table { CellSpacing = 0 };
         _typography.Add(TypographyTarget.ForTable(table));
 
-        var columns = Math.Max(1, source.ColumnCount);
+        var rows = block.Rows ?? [];
+        var columns = Math.Max(1, rows.Count == 0 ? 1 : rows.Max(row => row.Length));
         for (var index = 0; index < columns; index++)
         {
             table.Columns.Add(new TableColumn());
@@ -317,34 +373,29 @@ public sealed class ReadingDocument
         var group = new TableRowGroup();
         table.RowGroups.Add(group);
 
-        foreach (var row in source.Rows)
+        var cellIndex = 0;
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
+            var row = rows[rowIndex];
             var wpfRow = new WpfTableRow();
+            var header = block.HeaderRows is { } headers && rowIndex < headers.Count && headers[rowIndex];
 
-            for (var index = 0; index < row.Cells.Count; index++)
+            foreach (var value in row)
             {
-                if (_blockStarts.Count > 0)
-                {
-                    text.Append(index == 0 ? '\n' : '\t');
-                }
-
-                _blockStarts.Add(text.Length);
-
-                var cell = new WpfTableCell
-                {
-                    BorderThickness = new Thickness(0, 0, 0, 1)
-                };
-
+                var cell = new WpfTableCell { BorderThickness = new Thickness(0, 0, 0, 1) };
                 cell.SetResourceReference(WpfTableCell.BorderBrushProperty, "WlLineSoft");
                 _typography.Add(TypographyTarget.ForCell(cell));
 
                 var paragraph = new WpfParagraph { Margin = new Thickness(0) };
-                if (row.IsHeader)
+                if (header)
                 {
                     paragraph.FontWeight = FontWeights.Medium;
                 }
 
-                AddRun(paragraph, row.Cells[index].ToPlainText(), text);
+                var start = block.CellStarts is { } starts && cellIndex < starts.Length ? starts[cellIndex] : block.Start;
+                AddRun(paragraph, value ?? string.Empty, start, BookRunStyle.None);
+                cellIndex++;
+
                 cell.Blocks.Add(paragraph);
                 wpfRow.Cells.Add(cell);
             }
@@ -352,92 +403,59 @@ public sealed class ReadingDocument
             group.Rows.Add(wpfRow);
         }
 
-        target.Add(table);
+        Flow.Blocks.Add(table);
     }
 
-    private void AppendSeparator(BlockCollection target, System.Text.StringBuilder text)
+    /// <summary>
+    /// A section break: a small centred ornament, as a printed book sets one.
+    /// </summary>
+    /// <remarks>
+    /// The ornament is a run the offset map does not know about, so it occupies no character
+    /// of <see cref="Text"/>; an empty, recorded run beside it keeps the break's own offset.
+    /// </remarks>
+    private void AppendSeparator(BookBlock block)
     {
-        if (_blockStarts.Count > 0)
-        {
-            text.Append('\n');
-        }
+        var rule = new WpfParagraph { TextAlignment = TextAlignment.Center };
+        _typography.Add(TypographyTarget.ForParagraph(rule, TypographyRole.Separator, 0, 0, 0));
 
-        _blockStarts.Add(text.Length);
-
-        var rule = new WpfParagraph
-        {
-            Margin = new Thickness(0, 26, 0, 26),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            TextAlignment = TextAlignment.Center
-        };
-
-        rule.SetResourceReference(WpfParagraph.BorderBrushProperty, "WlLineSoft");
-        AddRun(rule, string.Empty, text);
-        target.Add(rule);
+        AddRun(rule, string.Empty, block.Start, BookRunStyle.None);
+        var ornament = new Run("⁂");
+        ornament.SetResourceReference(TextElement.ForegroundProperty, "WlTextSubtle");
+        rule.Inlines.Add(ornament);
+        Flow.Blocks.Add(rule);
     }
 
     /// <summary>Adds one run to a paragraph and records where its text starts.</summary>
-    private void AddRun(
-        WpfParagraph paragraph,
-        string value,
-        System.Text.StringBuilder text,
-        RunFormatting? format = null,
-        bool muted = false,
-        bool link = false)
+    private void AddRun(WpfParagraph paragraph, string value, int start, BookRunStyle style)
     {
         var run = new Run(value);
 
-        if (format is not null)
+        if (style != BookRunStyle.None)
         {
-            if (format.Bold) run.FontWeight = FontWeights.SemiBold;
-            if (format.Italic) run.FontStyle = FontStyles.Italic;
-            if (format.Underline) run.TextDecorations = TextDecorations.Underline;
-            if (format.Strikethrough) run.TextDecorations = TextDecorations.Strikethrough;
+            if (style.HasFlag(BookRunStyle.Bold)) run.FontWeight = FontWeights.SemiBold;
+            if (style.HasFlag(BookRunStyle.Italic)) run.FontStyle = FontStyles.Italic;
+            if (style.HasFlag(BookRunStyle.Underline)) run.TextDecorations = TextDecorations.Underline;
+            if (style.HasFlag(BookRunStyle.Strike)) run.TextDecorations = TextDecorations.Strikethrough;
+
+            if (style.HasFlag(BookRunStyle.Muted))
+            {
+                run.SetResourceReference(TextElement.ForegroundProperty, "WlTextSubtle");
+            }
+            else if (style.HasFlag(BookRunStyle.Link))
+            {
+                run.SetResourceReference(TextElement.ForegroundProperty, "WlBrand");
+            }
         }
 
-        if (muted)
-        {
-            run.SetResourceReference(TextElement.ForegroundProperty, "WlTextSubtle");
-        }
-        else if (link)
-        {
-            run.SetResourceReference(TextElement.ForegroundProperty, "WlBrand");
-        }
-
-        var span = new Span(run, text.Length, value.Length);
+        var span = new Span(run, start, value.Length);
         _spans.Add(span);
         _byRun[run] = span;
-
-        text.Append(value);
         paragraph.Inlines.Add(run);
     }
 
     // ── Offsets ↔ pointers ───────────────────────────────────────────────────
 
-    /// <summary>The position in the rendered document for a character offset.</summary>
-    /// <summary>The book's headings in reading order, for the table of contents.</summary>
-    public IReadOnlyList<(int Offset, int Level, string Title)> Headings
-    {
-        get
-        {
-            if (_headings is not null) return _headings;
-            var list = new List<(int, int, string)>();
-            foreach (var target in _typography)
-            {
-                if (target.HeadingLevel <= 0 || target.Paragraph is not { } paragraph) continue;
-                var title = new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text.Trim();
-                if (title.Length == 0) continue;
-                if (title.Length > 80) title = title[..80] + "…";
-                list.Add((OffsetOf(paragraph.ContentStart), target.HeadingLevel, title));
-            }
-
-            _headings = list;
-            return list;
-        }
-    }
-
-    private IReadOnlyList<(int Offset, int Level, string Title)>? _headings;
-
+    /// <summary>The position in the rendered window for a character offset, clamped to the window.</summary>
     public TextPointer PointerAt(int offset)
     {
         if (_spans.Count == 0)
@@ -446,6 +464,11 @@ public sealed class ReadingDocument
         }
 
         offset = Math.Clamp(offset, 0, Length);
+
+        if (offset < _spans[0].Start)
+        {
+            return _spans[0].Run.ContentStart;
+        }
 
         var index = FindSpan(offset);
         var span = _spans[index];
@@ -470,7 +493,7 @@ public sealed class ReadingDocument
     {
         if (pointer is null || _spans.Count == 0)
         {
-            return 0;
+            return _spans.Count == 0 ? 0 : WindowStart;
         }
 
         if (pointer.Parent is Run run && _byRun.TryGetValue(run, out var span))
@@ -479,8 +502,8 @@ public sealed class ReadingDocument
             return Math.Clamp(span.Start + within, 0, Length);
         }
 
-        // Between runs — at a paragraph edge, or on a table structure element. Walk
-        // forward to the next run and report where that begins.
+        // Between runs — at a paragraph edge, on a table structure element or on an ornament.
+        // Walk forward to the next run and report where that begins.
         var cursor = pointer.GetNextInsertionPosition(LogicalDirection.Forward);
         var guard = 0;
         while (cursor is not null && guard++ < 64)
@@ -493,10 +516,12 @@ public sealed class ReadingDocument
             cursor = cursor.GetNextInsertionPosition(LogicalDirection.Forward);
         }
 
-        return Length;
+        return Math.Min(Length, WindowEnd);
     }
 
-    /// <summary>The range covering a stored span, or null when it cannot be placed.</summary>
+    /// <summary>
+    /// The rendered range covering a stored span, cut to the window, or null when none of it is on screen.
+    /// </summary>
     public TextRange? RangeFor(int start, int length)
     {
         if (length <= 0 || _spans.Count == 0)
@@ -504,9 +529,16 @@ public sealed class ReadingDocument
             return null;
         }
 
-        var from = PointerAt(start);
-        var to = PointerAt(start + length);
-        return from.CompareTo(to) < 0 ? new TextRange(from, to) : null;
+        var from = Math.Max(start, WindowStart);
+        var to = Math.Min(start + length, WindowEnd);
+        if (to <= from)
+        {
+            return null;
+        }
+
+        var begin = PointerAt(from);
+        var end = PointerAt(to);
+        return begin.CompareTo(end) < 0 ? new TextRange(begin, end) : null;
     }
 
     /// <summary>A short excerpt starting at an offset, for bookmark and card previews.</summary>
@@ -560,20 +592,17 @@ public sealed class ReadingDocument
     private enum TypographyRole
     {
         Body,
+        BookBody,
         ListItem,
         Heading,
+        Quote,
+        Verse,
+        Separator,
         Table,
         TableCell
     }
 
-    /// <summary>
-    /// One block whose metrics are a function of the reader's type size.
-    /// </summary>
-    /// <remarks>
-    /// Holds the WPF object rather than an index into the document, so applying a new
-    /// size never walks the block tree. A separator rule is deliberately absent from
-    /// this list: its margins are fixed spacing between sections and do not scale.
-    /// </remarks>
+    /// <summary>One rendered block whose metrics are a function of the reader's type size.</summary>
     private readonly struct TypographyTarget
     {
         private TypographyTarget(
@@ -594,7 +623,6 @@ public sealed class ReadingDocument
             IndentDip = indentDip;
         }
 
-        /// <summary>Which spacing rule this block's margin follows.</summary>
         public TypographyRole Role { get; }
 
         public WpfParagraph? Paragraph { get; }
@@ -603,13 +631,10 @@ public sealed class ReadingDocument
 
         public WpfTableCell? Cell { get; }
 
-        /// <summary>1–6 for a heading, 0 for anything else. Drives type size, not spacing.</summary>
         public int HeadingLevel { get; }
 
-        /// <summary>List nesting depth, used only by the list spacing rule.</summary>
         public int ListLevel { get; }
 
-        /// <summary>Indentation authored in the source file, which does not scale with type size.</summary>
         public double IndentDip { get; }
 
         public static TypographyTarget ForParagraph(

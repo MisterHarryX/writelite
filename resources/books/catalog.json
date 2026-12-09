@@ -1,0 +1,230 @@
+{
+ "folder": "Рекомендации",
+ "source": "az.lib.ru (Библиотека Мошкова, раздел «Классика»)",
+ "books": [
+  {
+   "id": "pushkin-kapitanskaya-dochka",
+   "author": "Александр Пушкин",
+   "title": "Капитанская дочка",
+   "year": "1836",
+   "file": "pushkin-kapitanskaya-dochka.wlbook"
+  },
+  {
+   "id": "pushkin-evgeniy-onegin",
+   "author": "Александр Пушкин",
+   "title": "Евгений Онегин",
+   "year": "1833",
+   "file": "pushkin-evgeniy-onegin.wlbook"
+  },
+  {
+   "id": "pushkin-dubrovskiy",
+   "author": "Александр Пушкин",
+   "title": "Дубровский",
+   "year": "1833",
+   "file": "pushkin-dubrovskiy.wlbook"
+  },
+  {
+   "id": "lermontov-geroy",
+   "author": "Михаил Лермонтов",
+   "title": "Герой нашего времени",
+   "year": "1840",
+   "file": "lermontov-geroy.wlbook"
+  },
+  {
+   "id": "griboedov-gore-ot-uma",
+   "author": "Александр Грибоедов",
+   "title": "Горе от ума",
+   "year": "1824",
+   "file": "griboedov-gore-ot-uma.wlbook"
+  },
+  {
+   "id": "gogol-mertvye-dushi",
+   "author": "Николай Гоголь",
+   "title": "Мёртвые души",
+   "year": "1842",
+   "file": "gogol-mertvye-dushi.wlbook"
+  },
+  {
+   "id": "gogol-revizor",
+   "author": "Николай Гоголь",
+   "title": "Ревизор",
+   "year": "1836",
+   "file": "gogol-revizor.wlbook"
+  },
+  {
+   "id": "gogol-shinel",
+   "author": "Николай Гоголь",
+   "title": "Шинель",
+   "year": "1842",
+   "file": "gogol-shinel.wlbook"
+  },
+  {
+   "id": "gogol-taras-bulba",
+   "author": "Николай Гоголь",
+   "title": "Тарас Бульба",
+   "year": "1835",
+   "file": "gogol-taras-bulba.wlbook"
+  },
+  {
+   "id": "turgenev-ottsy-i-deti",
+   "author": "Иван Тургенев",
+   "title": "Отцы и дети",
+   "year": "1862",
+   "file": "turgenev-ottsy-i-deti.wlbook"
+  },
+  {
+   "id": "turgenev-mumu",
+   "author": "Иван Тургенев",
+   "title": "Муму",
+   "year": "1852",
+   "file": "turgenev-mumu.wlbook"
+  },
+  {
+   "id": "turgenev-asya",
+   "author": "Иван Тургенев",
+   "title": "Ася",
+   "year": "1858",
+   "file": "turgenev-asya.wlbook"
+  },
+  {
+   "id": "goncharov-oblomov",
+   "author": "Иван Гончаров",
+   "title": "Обломов",
+   "year": "1859",
+   "file": "goncharov-oblomov.wlbook"
+  },
+  {
+   "id": "ostrovsky-groza",
+   "author": "Александр Островский",
+   "title": "Гроза",
+   "year": "1859",
+   "file": "ostrovsky-groza.wlbook"
+  },
+  {
+   "id": "tolstoy-voyna-i-mir",
+   "author": "Лев Толстой",
+   "title": "Война и мир",
+   "year": "1869",
+   "file": "tolstoy-voyna-i-mir.wlbook"
+  },
+  {
+   "id": "tolstoy-anna-karenina",
+   "author": "Лев Толстой",
+   "title": "Анна Каренина",
+   "year": "1877",
+   "file": "tolstoy-anna-karenina.wlbook"
+  },
+  {
+   "id": "tolstoy-smert-ivana-ilyicha",
+   "author": "Лев Толстой",
+   "title": "Смерть Ивана Ильича",
+   "year": "1886",
+   "file": "tolstoy-smert-ivana-ilyicha.wlbook"
+  },
+  {
+   "id": "dostoevsky-prestuplenie",
+   "author": "Фёдор Достоевский",
+   "title": "Преступление и наказание",
+   "year": "1866",
+   "file": "dostoevsky-prestuplenie.wlbook"
+  },
+  {
+   "id": "dostoevsky-idiot",
+   "author": "Фёдор Достоевский",
+   "title": "Идиот",
+   "year": "1868",
+   "file": "dostoevsky-idiot.wlbook"
+  },
+  {
+   "id": "dostoevsky-karamazovy",
+   "author": "Фёдор Достоевский",
+   "title": "Братья Карамазовы",
+   "year": "1880",
+   "file": "dostoevsky-karamazovy.wlbook"
+  },
+  {
+   "id": "dostoevsky-belye-nochi",
+   "author": "Фёдор Достоевский",
+   "title": "Белые ночи",
+   "year": "1848",
+   "file": "dostoevsky-belye-nochi.wlbook"
+  },
+  {
+   "id": "saltykov-istoriya-goroda",
+   "author": "Михаил Салтыков-Щедрин",
+   "title": "История одного города",
+   "year": "1870",
+   "file": "saltykov-istoriya-goroda.wlbook"
+  },
+  {
+   "id": "leskov-levsha",
+   "author": "Николай Лесков",
+   "title": "Левша",
+   "year": "1881",
+   "file": "leskov-levsha.wlbook"
+  },
+  {
+   "id": "chekhov-vishnevyy-sad",
+   "author": "Антон Чехов",
+   "title": "Вишнёвый сад",
+   "year": "1903",
+   "file": "chekhov-vishnevyy-sad.wlbook"
+  },
+  {
+   "id": "chekhov-palata-6",
+   "author": "Антон Чехов",
+   "title": "Палата № 6",
+   "year": "1892",
+   "file": "chekhov-palata-6.wlbook"
+  },
+  {
+   "id": "chekhov-dama-s-sobachkoy",
+   "author": "Антон Чехов",
+   "title": "Дама с собачкой",
+   "year": "1899",
+   "file": "chekhov-dama-s-sobachkoy.wlbook"
+  },
+  {
+   "id": "chekhov-chelovek-v-futlyare",
+   "author": "Антон Чехов",
+   "title": "Человек в футляре",
+   "year": "1898",
+   "file": "chekhov-chelovek-v-futlyare.wlbook"
+  },
+  {
+   "id": "bunin-antonovskie-yabloki",
+   "author": "Иван Бунин",
+   "title": "Антоновские яблоки",
+   "year": "1900",
+   "file": "bunin-antonovskie-yabloki.wlbook"
+  },
+  {
+   "id": "bunin-gospodin-iz-san-francisco",
+   "author": "Иван Бунин",
+   "title": "Господин из Сан-Франциско",
+   "year": "1915",
+   "file": "bunin-gospodin-iz-san-francisco.wlbook"
+  },
+  {
+   "id": "kuprin-granatovyy-braslet",
+   "author": "Александр Куприн",
+   "title": "Гранатовый браслет",
+   "year": "1910",
+   "file": "kuprin-granatovyy-braslet.wlbook"
+  },
+  {
+   "id": "karamzin-bednaya-liza",
+   "author": "Николай Карамзин",
+   "title": "Бедная Лиза",
+   "year": "1792",
+   "file": "karamzin-bednaya-liza.wlbook"
+  },
+  {
+   "id": "gorky-staruha-izergil",
+   "author": "Максим Горький",
+   "title": "Старуха Изергиль",
+   "year": "1895",
+   "file": "gorky-staruha-izergil.wlbook"
+  }
+ ]
+}

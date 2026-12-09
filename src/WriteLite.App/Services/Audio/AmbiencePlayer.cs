@@ -40,6 +40,9 @@ public sealed class AmbiencePlayer : IDisposable
     /// <summary>The user's library (folders, files, favourites, where playback stopped).</summary>
     public MusicLibrary Library { get; private set; } = new();
 
+    /// <summary>Where the library is saved; null for the user's own file. Tests point it elsewhere.</summary>
+    public string? LibraryPath { get; set; }
+
     private readonly MediaPlayer _player = new();
     private readonly DispatcherTimer _ticker;
     private readonly List<AmbienceTrack> _tracks = [];
@@ -77,7 +80,110 @@ public sealed class AmbiencePlayer : IDisposable
     public bool HasTracks => _tracks.Count > 0;
 
     /// <summary>True when previous and next lead anywhere — a single track makes them inert.</summary>
-    public bool CanSkip => _tracks.Count > 1;
+    public bool CanSkip => QueueIndices().Count > 1;
+
+    // ── Playlists ──────────────────────────────────────────────────────────────
+
+    public IReadOnlyList<MusicPlaylist> Playlists => Library.Playlists;
+
+    /// <summary>What previous and next move through: a playlist, the favourites, or everything (null).</summary>
+    public string? ActiveQueue
+    {
+        get => Library.ActiveQueue;
+        set
+        {
+            if (string.Equals(Library.ActiveQueue, value, StringComparison.Ordinal)) return;
+            Library.ActiveQueue = value;
+            _history.Clear();
+            StateChanged?.Invoke();
+        }
+    }
+
+    public MusicPlaylist? FindPlaylist(string name) =>
+        Library.Playlists.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.CurrentCultureIgnoreCase));
+
+    /// <summary>A name not yet taken: «Новый плейлист», «Новый плейлист 2»…</summary>
+    public string FreePlaylistName(string stem = "Новый плейлист")
+    {
+        var name = stem;
+        for (var n = 2; FindPlaylist(name) is not null; n++) name = $"{stem} {n}";
+        return name;
+    }
+
+    public MusicPlaylist CreatePlaylist(string name, IEnumerable<AmbienceTrack>? tracks = null)
+    {
+        name = string.IsNullOrWhiteSpace(name) ? FreePlaylistName() : name.Trim();
+        if (FindPlaylist(name) is not null) name = FreePlaylistName(name);
+        var playlist = new MusicPlaylist { Name = name };
+        if (tracks is not null) playlist.Tracks.AddRange(tracks.Select(t => t.Path));
+        Library.Playlists.Add(playlist);
+        SaveLibrary();
+        return playlist;
+    }
+
+    /// <summary>False when another playlist already has the name.</summary>
+    public bool RenamePlaylist(MusicPlaylist playlist, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) return false;
+        if (FindPlaylist(name) is { } other && !ReferenceEquals(other, playlist)) return false;
+        if (string.Equals(Library.ActiveQueue, playlist.Name, StringComparison.Ordinal)) Library.ActiveQueue = name;
+        playlist.Name = name;
+        SaveLibrary();
+        return true;
+    }
+
+    public void DeletePlaylist(MusicPlaylist playlist)
+    {
+        Library.Playlists.Remove(playlist);
+        if (string.Equals(Library.ActiveQueue, playlist.Name, StringComparison.Ordinal)) Library.ActiveQueue = null;
+        SaveLibrary();
+    }
+
+    public bool AddToPlaylist(MusicPlaylist playlist, AmbienceTrack track)
+    {
+        if (playlist.Tracks.Contains(track.Path, StringComparer.OrdinalIgnoreCase)) return false;
+        playlist.Tracks.Add(track.Path);
+        SaveLibrary();
+        return true;
+    }
+
+    public void RemoveFromPlaylist(MusicPlaylist playlist, AmbienceTrack track)
+    {
+        playlist.Tracks.RemoveAll(p => string.Equals(p, track.Path, StringComparison.OrdinalIgnoreCase));
+        SaveLibrary();
+    }
+
+    /// <summary>The tracks of a queue, in its order; tracks whose files are gone are skipped.</summary>
+    public IReadOnlyList<AmbienceTrack> TracksOf(string? queue) =>
+        QueueIndices(queue).Select(i => _tracks[i]).ToList();
+
+    /// <summary>Starts a playlist (or the favourites) from its first track — or a random one when shuffling.</summary>
+    public void PlayQueue(string? queue)
+    {
+        ActiveQueue = queue;
+        var indices = QueueIndices();
+        if (indices.Count == 0) return;
+        var start = _shuffle ? indices[_random.Next(indices.Count)] : indices[0];
+        PlayTrack(_tracks[start], queue);
+    }
+
+    private List<int> QueueIndices(string? queue = null)
+    {
+        queue ??= Library.ActiveQueue;
+        if (queue is null) return Enumerable.Range(0, _tracks.Count).ToList();
+
+        IEnumerable<string> paths = queue == MusicLibrary.FavoritesQueue
+            ? Library.Favorites
+            : FindPlaylist(queue)?.Tracks ?? (IEnumerable<string>)[];
+        var byPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < _tracks.Count; i++) byPath.TryAdd(_tracks[i].Path, i);
+        var indices = paths.Select(p => byPath.TryGetValue(p, out var i) ? i : -1).Where(i => i >= 0).Distinct().ToList();
+
+        // A favourites list sorted the way the library is, not the order the stars were given.
+        if (queue == MusicLibrary.FavoritesQueue) indices.Sort();
+        return indices;
+    }
 
     /// <summary>
     /// Whether the current track repeats instead of handing over to the next one.
@@ -103,10 +209,22 @@ public sealed class AmbiencePlayer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Raised when the volume changes, from whichever control changed it, so the rail's mini
+    /// player and the «Музыка» page always show the same level.
+    /// </summary>
+    public event Action? VolumeChanged;
+
     public double Volume
     {
         get => _player.Volume;
-        set => _player.Volume = Math.Clamp(value, 0, 1);
+        set
+        {
+            var clamped = Math.Clamp(value, 0, 1);
+            if (Math.Abs(_player.Volume - clamped) < 0.0005) return;
+            _player.Volume = clamped;
+            VolumeChanged?.Invoke();
+        }
     }
 
     public TimeSpan Position => _player.Position;
@@ -229,6 +347,9 @@ public sealed class AmbiencePlayer : IDisposable
         if (at < 0) return;
         Library.Files.RemoveAll(f => string.Equals(f, track.Path, StringComparison.OrdinalIgnoreCase));
         Library.Favorites.RemoveAll(f => string.Equals(f, track.Path, StringComparison.OrdinalIgnoreCase));
+        foreach (var playlist in Library.Playlists)
+            playlist.Tracks.RemoveAll(f => string.Equals(f, track.Path, StringComparison.OrdinalIgnoreCase));
+        _history.Clear();
         var wasCurrent = at == _index;
         _tracks.RemoveAt(at);
         if (at < _index) _index--;
@@ -258,7 +379,7 @@ public sealed class AmbiencePlayer : IDisposable
         Library.LastTrack = Current?.Path;
         Library.LastPositionSeconds = _player.Source is null ? Library.LastPositionSeconds : Position.TotalSeconds;
         Library.Shuffle = _shuffle;
-        Library.Save();
+        Library.Save(LibraryPath);
         StateChanged?.Invoke();
     }
 
@@ -277,6 +398,17 @@ public sealed class AmbiencePlayer : IDisposable
     }
 
     /// <summary>Plays a particular track from the list.</summary>
+    /// <param name="queue">
+    /// The queue the track was chosen from — the playlist or the favourites the user was looking
+    /// at, or null for the whole library — so «next» continues there.
+    /// </param>
+    public void PlayTrack(AmbienceTrack track, string? queue)
+    {
+        ActiveQueue = queue;
+        PlayTrack(track);
+    }
+
+    /// <summary>Plays a particular track from the list, keeping the current queue.</summary>
     public void PlayTrack(AmbienceTrack track)
     {
         var at = _tracks.IndexOf(track);
@@ -449,16 +581,26 @@ public sealed class AmbiencePlayer : IDisposable
 
     private void Skip(int delta)
     {
-        if (_tracks.Count == 0)
+        var queue = QueueIndices();
+        if (queue.Count == 0)
         {
-            return;
+            // The playlist was emptied or its files are gone: fall back to the whole library.
+            if (Library.ActiveQueue is not null && _tracks.Count > 0)
+            {
+                Library.ActiveQueue = null;
+                queue = QueueIndices();
+            }
+            else
+            {
+                return;
+            }
         }
 
-        if (_shuffle && _tracks.Count > 2)
+        if (_shuffle && queue.Count > 2)
         {
-            if (delta < 0 && _history.Count > 0)
+            if (delta < 0 && _history.Count > 0 && _history[^1] >= 0 && _history[^1] < _tracks.Count)
             {
-                _index = Math.Clamp(_history[^1], 0, _tracks.Count - 1);
+                _index = _history[^1];
                 _history.RemoveAt(_history.Count - 1);
             }
             else
@@ -468,7 +610,7 @@ public sealed class AmbiencePlayer : IDisposable
                 int next;
                 do
                 {
-                    next = _random.Next(_tracks.Count);
+                    next = queue[_random.Next(queue.Count)];
                 }
                 while (next == _index);
                 _index = next;
@@ -476,7 +618,11 @@ public sealed class AmbiencePlayer : IDisposable
         }
         else
         {
-            _index = ((_index + delta) % _tracks.Count + _tracks.Count) % _tracks.Count;
+            var at = queue.IndexOf(_index);
+            at = at < 0
+                ? (delta > 0 ? 0 : queue.Count - 1)
+                : ((at + delta) % queue.Count + queue.Count) % queue.Count;
+            _index = queue[at];
         }
 
         SwitchToCurrent();
@@ -531,7 +677,9 @@ public sealed class AmbiencePlayer : IDisposable
     /// </remarks>
     private void OnMediaEnded(object? sender, EventArgs e)
     {
-        if (_isLooping || _tracks.Count <= 1)
+        var queue = QueueIndices();
+        var nowhereElse = queue.Count == 0 ? _tracks.Count <= 1 : queue.Count == 1 && queue[0] == _index;
+        if (_isLooping || nowhereElse)
         {
             _player.Position = TimeSpan.Zero;
             _player.Play();

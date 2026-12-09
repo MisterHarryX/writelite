@@ -1,4 +1,4 @@
-using WriteLite.Language.Russian;
+﻿using WriteLite.Language.Russian;
 
 namespace WriteLite.Services.Grammar;
 
@@ -25,6 +25,27 @@ internal sealed class RussianContextFit(RussianMorphology morphology)
     /// <summary>The score of <paramref name="candidate"/> standing in place of the token at <paramref name="index"/>.</summary>
     public int Score(string text, IReadOnlyList<RussianToken> tokens, int index, string candidate)
     {
+        // A short adjective or participle is a predicate; directly before a noun it cannot
+        // stand. «очень доброжелательнй человек» led with «доброжелательна», which the
+        // nominal analysis cannot read and so scored as "no opinion" — and was kept.
+        if (_morphology.PartOfSpeech(candidate.ToLowerInvariant()) is RussianPartOfSpeech.AdjectiveShort or RussianPartOfSpeech.ParticipleShort
+            && Right(text, tokens, index) is { } next
+            && _morphology.IsNoun(tokens[next].Value))
+        {
+            return -2;
+        }
+
+        // A comparative before a noun only works with the genitive of comparison («сильнее
+        // брата»); before a noun that cannot be genitive it is no attribute either.
+        if ((_morphology.PartOfSpeech(candidate.ToLowerInvariant()) == RussianPartOfSpeech.Comparative
+             || RussianMorphology.IsComparativeShaped(candidate))
+            && Right(text, tokens, index) is { } after
+            && _morphology.IsNoun(tokens[after].Value)
+            && !_morphology.Nominal(tokens[after].Value).CanBe(RuCase.Gen))
+        {
+            return -2;
+        }
+
         var analysis = _morphology.Nominal(candidate);
         if (analysis.IsEmpty) return 0;
 
@@ -81,7 +102,7 @@ internal sealed class RussianContextFit(RussianMorphology morphology)
             && _morphology.IsNoun(tokens[r].Value))
         {
             var noun = _morphology.Nominal(tokens[r].Value);
-            if (!noun.IsEmpty) score += analysis.AgreesWith(noun) ? 2 : -2;
+            if (!noun.IsEmpty) score += AgreesAsWritten(candidate, analysis, noun) ? 2 : -2;
         }
 
         return score;
@@ -97,7 +118,12 @@ internal sealed class RussianContextFit(RussianMorphology morphology)
         if (suggestions.Count == 0) return suggestions;
 
         var pool = new List<string>(suggestions);
-        foreach (var form in SiblingForms(suggestions[0]))
+        // Siblings of the lexicon's first choice, and the full adjective behind any short form or
+        // comparative among the first three: «доброжелательнй» came back as «доброжелательней»,
+        // «доброжелательна», «доброжелательны» — never as the full form it was.
+        var sources = new List<string> { suggestions[0] };
+        sources.AddRange(suggestions.Skip(1).Take(2).Where(IsShortOrComparative));
+        foreach (var form in sources.SelectMany(SiblingForms))
         {
             if (pool.Contains(form, StringComparer.OrdinalIgnoreCase)) continue;
             // Other forms of the same word may sit one edit further from a truncated typo —
@@ -142,10 +168,67 @@ internal sealed class RussianContextFit(RussianMorphology morphology)
         return reordered;
     }
 
+    /// <summary>
+    /// True when the modifier agrees with the noun in a reading its word actually spells this way.
+    /// </summary>
+    /// <remarks>
+    /// Readings are derived from endings, and the ending cannot tell stress: «-ой» is a
+    /// masculine nominative for «молодой» but not for «доброжелательный», so both
+    /// «доброжелательной» and «доброжелательный» read as agreeing with «человек». The word's own
+    /// form for that reading — its lemma inflected — settles which one the language writes.
+    /// </remarks>
+    private bool AgreesAsWritten(string candidate, RuAnalysis analysis, RuAnalysis noun)
+    {
+        if (!analysis.AgreesWith(noun)) return false;
+
+        var lemma = _morphology.Lemma(candidate);
+        foreach (var reading in analysis.Readings)
+        {
+            var single = analysis with { Readings = [reading] };
+            if (!single.AgreesWith(noun)) continue;
+
+            // The masculine nominative of an adjective is its lemma; «-ой» is that form only
+            // for words whose lemma ends in «-ой» («молодой»), never for «доброжелательный».
+            var masculineBase = reading.Number == RuNumber.Sing && reading.Gender == RuGender.Masc
+                                && reading.Case is RuCase.Nom or RuCase.Acc;
+            if (masculineBase && lemma is { Length: > 0 }
+                && !string.Equals(lemma, candidate, StringComparison.OrdinalIgnoreCase)
+                && _morphology.IsModifier(candidate))
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool IsShortOrComparative(string word)
+    {
+        var pos = _morphology.PartOfSpeech(word.ToLowerInvariant());
+        return pos is RussianPartOfSpeech.AdjectiveShort or RussianPartOfSpeech.Comparative
+               || pos == RussianPartOfSpeech.Unknown && RussianMorphology.IsComparativeShaped(word);
+    }
+
     /// <summary>The other case and number forms of <paramref name="word"/>'s noun or adjective.</summary>
     private IEnumerable<string> SiblingForms(string word)
     {
         var analysis = _morphology.Nominal(word);
+
+        // A short adjective or comparative has no case forms of its own; its full adjective
+        // does, and is what a typo before a noun usually meant: «доброжелательнй человек».
+        if (analysis.IsEmpty
+            && IsShortOrComparative(word)
+            && _morphology.Lemma(word) is { Length: > 0 } full
+            && !string.Equals(full, word, StringComparison.OrdinalIgnoreCase))
+        {
+            word = full;
+            analysis = _morphology.Nominal(word);
+            // Inflect never returns the word it is given, so the full form itself goes first.
+            yield return full;
+        }
+
         if (analysis.IsEmpty) yield break;
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { word };

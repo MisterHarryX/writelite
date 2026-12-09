@@ -37,9 +37,12 @@ public partial class App
 
     private bool _fieldActionsSubscribed;
 
-    private void InitializeFieldActions(IEditorAiService? rewriter)
+    private void InitializeFieldActions(IEditorAiService? rewriter, ITextAnalyzer? checker)
     {
-        _fieldActions = new FieldTextActionService(rewriter, Translation);
+        var actions = rewriter is TextRewriteService rewrite
+            ? new TextActionService(new QwenTextModel(rewrite.Backend), checker)
+            : checker is not null ? new TextActionService(null, checker) : null;
+        _fieldActions = new FieldTextActionService(rewriter, Translation, actions);
 
         // The language engine explains English mistakes in English; cards show them in Russian.
         var translator = Translator;

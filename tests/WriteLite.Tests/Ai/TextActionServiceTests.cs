@@ -1,4 +1,4 @@
-using WriteLite.Models;
+﻿using WriteLite.Models;
 using WriteLite.Services;
 using WriteLite.Services.Ai;
 
@@ -205,15 +205,15 @@ public sealed class TextActionServiceTests
     // ── Rewrites ─────────────────────────────────────────────────────────────
 
     [TestMethod]
-    public async Task Shorten_accepts_a_shorter_answer_and_asks_for_a_word_budget()
+    public async Task Shorten_accepts_a_shorter_answer_and_asks_to_drop_the_filler()
     {
-        var model = new FakeModel((_, _) => "Обсудили запуск доставки: вечером не хватает курьеров.");
+        var model = new FakeModel((_, _) => "Вчера обсудили запуск доставки: вечером не хватает курьеров.");
         var service = new TextActionService(model);
 
         var result = await service.RunAsync(TextActionRequest.ForText(RewriteOperation.Shorten, Paragraph));
 
-        Assert.AreEqual("Обсудили запуск доставки: вечером не хватает курьеров.", result.Suggestion);
-        StringAssert.Contains(model.Calls[0].Messages[^1].Content, "Сократи текст до");
+        Assert.AreEqual("Вчера обсудили запуск доставки: вечером не хватает курьеров.", result.Suggestion);
+        StringAssert.Contains(model.Calls[0].Messages[^1].Content, "Сократи сообщение");
         Assert.IsNull(result.Notice);
     }
 
@@ -225,7 +225,8 @@ public sealed class TextActionServiceTests
 
         var result = await service.RunAsync(TextActionRequest.ForText(RewriteOperation.Shorten, Paragraph));
 
-        Assert.AreEqual(2, model.Calls.Count, "One retry, with a stricter budget.");
+        Assert.AreEqual(TextActionService.ShortPieceAttempts, model.Calls.Count, "A short text gets every try, with a stricter budget.");
+        StringAssert.Contains(model.Calls[1].Messages[^1].Content, "слов", "The retry names a word budget.");
         Assert.AreEqual(Paragraph, result.Suggestion, "A failed piece is left exactly as it was.");
         Assert.IsTrue(result.IsNoOp);
         StringAssert.Contains(result.Notice!, "не удалось сократить");
@@ -234,13 +235,13 @@ public sealed class TextActionServiceTests
     [TestMethod]
     public async Task English_words_in_a_Russian_answer_are_rejected()
     {
-        var answers = new Queue<string>(["Вчера мы hiring обсуждали доставку и курьеров.", "Вчера команда обсуждала доставку и нехватку курьеров вечером."]);
+        var answers = new Queue<string>(["Вчера мы hiring обсуждали доставку и курьеров.", "Вчера команда обсуждала доставку: вечером курьеров не хватает."]);
         var model = new FakeModel((_, _) => answers.Dequeue());
         var service = new TextActionService(model);
 
         var result = await service.RunAsync(TextActionRequest.ForText(RewriteOperation.Rewrite, Paragraph));
 
-        Assert.AreEqual("Вчера команда обсуждала доставку и нехватку курьеров вечером.", result.Suggestion);
+        Assert.AreEqual("Вчера команда обсуждала доставку: вечером курьеров не хватает.", result.Suggestion);
     }
 
     [TestMethod]
@@ -262,7 +263,7 @@ public sealed class TextActionServiceTests
     [TestMethod]
     public async Task Headings_and_other_short_lines_are_passed_through_untouched()
     {
-        var model = new FakeModel((_, _) => "Обсуждали доставку и курьеров.");
+        var model = new FakeModel((_, _) => "Вчера обсуждали доставку: вечером не хватает курьеров.");
         var service = new TextActionService(model);
 
         var result = await service.RunAsync(new TextActionRequest(RewriteOperation.Shorten, ["План", Paragraph]));

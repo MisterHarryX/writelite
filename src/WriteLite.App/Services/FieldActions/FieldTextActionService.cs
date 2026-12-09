@@ -1,4 +1,4 @@
-using WriteLite.Language.Core;
+﻿using WriteLite.Language.Core;
 using WriteLite.Services.Ai;
 using WriteLite.Services.Translation;
 
@@ -40,7 +40,7 @@ public sealed record FieldActionResult(
 /// <see cref="CanonicalCorrection"/> bound to the exact text the action read — if the user kept
 /// typing in the meantime, the write refuses rather than replacing the wrong words.</para>
 /// </remarks>
-public sealed class FieldTextActionService(IEditorAiService? rewriter, ITextTranslator? translator)
+public sealed class FieldTextActionService(IEditorAiService? rewriter, ITextTranslator? translator, TextActionService? actions = null)
 {
     public static string Title(FieldTextAction action, string? text = null) => action switch
     {
@@ -85,11 +85,6 @@ public sealed class FieldTextActionService(IEditorAiService? rewriter, ITextTran
             throw new InvalidOperationException("Переводчик недоступен: нет файлов модели перевода.");
         }
 
-        if (rewriter is null)
-        {
-            throw new InvalidOperationException("WriteAI выключен — включите его в настройках, чтобы переписывать текст.");
-        }
-
         var operation = action switch
         {
             FieldTextAction.Shorten => RewriteOperation.Shorten,
@@ -97,6 +92,22 @@ public sealed class FieldTextActionService(IEditorAiService? rewriter, ITextTran
             FieldTextAction.Simplify => RewriteOperation.Simplify,
             _ => RewriteOperation.ImproveStyle,
         };
+
+        // The judged path: several answers, each checked for meaning, the checker's fixes
+        // under «Улучшить». The plain rewriter below shows whatever the model said first,
+        // which in a chat field is how «Уважаемый читатель, я не могу…» got pasted.
+        if (actions is not null)
+        {
+            var judged = await actions.RunAsync(
+                new TextActionRequest(operation, [text], IsMessage: true),
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            return new FieldActionResult(action, text, judged.Suggestion, judged.Backend, judged.Notice);
+        }
+
+        if (rewriter is null)
+        {
+            throw new InvalidOperationException("WriteAI выключен — включите его в настройках, чтобы переписывать текст.");
+        }
         var result = await rewriter.RewriteAsync(
             new RewriteRequest(operation, text, contextBefore, contextAfter), cancellationToken).ConfigureAwait(false);
         return new FieldActionResult(action, text, result.Suggestion, result.Backend, result.Notice);

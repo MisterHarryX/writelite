@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using System.Security.Cryptography;
 using WriteLite.Services.Lexical;
@@ -236,8 +236,7 @@ public sealed class LexicalLayerTests
         if (!svc.IsEnglishPackLoaded)
             Assert.Inconclusive("English pack not present in this build output.");
 
-        var dir = Path.Combine(AppContext.BaseDirectory, "resources", "lexical");
-        var path = Path.Combine(dir, "writelight-lexical-en.json");
+        var path = Path.Combine(SourceLexicalDirectory(), "writelight-lexical-en.json");
         if (!File.Exists(path))
             Assert.Inconclusive("English pack file not found next to the test host.");
 
@@ -386,10 +385,10 @@ public sealed class LexicalLayerTests
     [TestMethod]
     public void BundledLexicalPacks_AreRussianOnlyAndContainNoTranslationField()
     {
-        var directory = Path.Combine(AppContext.BaseDirectory, "resources", "lexical");
         foreach (var fileName in new[] { "writelight-lexical-core.json", "writelight-lexical-open.json" })
         {
-            var path = Path.Combine(directory, fileName);
+            var shipped = Path.Combine(AppContext.BaseDirectory, "resources", "lexical", fileName);
+            var path = File.Exists(shipped) ? shipped : Path.Combine(SourceLexicalDirectory(), fileName);
             Assert.IsTrue(File.Exists(path), path);
             using var document = JsonDocument.Parse(File.ReadAllBytes(path));
             foreach (var entry in document.RootElement.GetProperty("entries").EnumerateArray())
@@ -533,5 +532,18 @@ public sealed class LexicalLayerTests
             var defs = p.LookupHistoricalDefinitions("дом");
             Assert.IsTrue(defs.Count == 0 || defs[0].IsHistorical);
         }
+    }
+    /// <summary>The source tree's resources/lexical: the JSON packs live there, not in the build output.</summary>
+    private static string SourceLexicalDirectory()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "WriteLite.sln")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory is null
+            ? Path.Combine(AppContext.BaseDirectory, "resources", "lexical")
+            : Path.Combine(directory.FullName, "resources", "lexical");
     }
 }

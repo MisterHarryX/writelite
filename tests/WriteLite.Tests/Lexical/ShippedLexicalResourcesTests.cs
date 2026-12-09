@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using WriteLite.Services.Lexical;
 
 namespace WriteLite.Tests.Lexical;
@@ -13,11 +13,9 @@ namespace WriteLite.Tests.Lexical;
 /// <see cref="OfflineLexicalKnowledgeService"/> opens the database first and returns before
 /// it reads either of them.
 ///
-/// Excluding them was tried and reverted, because <c>LexicalPackCatalogService</c> enumerates
-/// installed packs by reading those files directly — the 94 MB is also where the CC-BY-SA-4.0
-/// and CC-BY-4.0 attribution shown in the dictionary UI comes from. These tests pin the
-/// arrangement as it actually ships, so that whoever reclaims the space later finds out
-/// immediately if they broke the catalog or the dictionary while doing it.
+/// Since Dec 2026 they are no longer shipped: <c>LexicalPackCatalogService</c> reads pack names
+/// and licences (the CC-BY-SA-4.0 and CC-BY-4.0 attribution shown in the dictionary UI) from the
+/// database too. These tests pin that arrangement.
 /// </remarks>
 [TestClass]
 public sealed class ShippedLexicalResourcesTests
@@ -35,20 +33,27 @@ public sealed class ShippedLexicalResourcesTests
     }
 
     [TestMethod]
-    public void TheJsonPacksAreShippedForTheCatalogAndTheFallbackPath()
+    public void TheDuplicateJsonPacksAreNotShipped()
     {
-        // Not because the dictionary needs them — the database serves every lookup — but
-        // because the pack catalog reads them to list what is installed and under which
-        // licence. See the class remarks before deleting either.
-        foreach (var name in new[]
+        // 94 MB the dictionary never reads once the database opens (Dec 2026).
+        foreach (var name in new[] { "writelight-lexical-open.json", "writelight-lexical-en.json" })
         {
-            "writelight-lexical-open.json",
-            "writelight-lexical-en.json",
-            "writelight-lexical-core.json",
-        })
-        {
-            Assert.IsTrue(File.Exists(Path.Combine(LexicalDirectory(), name)), name);
+            Assert.IsFalse(File.Exists(Path.Combine(LexicalDirectory(), name)), name);
         }
+    }
+
+    [TestMethod]
+    public void TheCatalogListsTheDatabasePacksWithTheirLicences()
+    {
+        // The JSON packs used to be shipped only so this list could show what is installed and
+        // under which licence; the database records the same manifest per language.
+        var catalog = new LexicalPackCatalogService(LexicalDirectory(), Path.Combine(Path.GetTempPath(), "wl-no-user-packs"), Path.Combine(Path.GetTempPath(), "wl-no-engine"));
+        var packs = catalog.Snapshot();
+
+        var database = packs.Where(pack => pack.Path.EndsWith("writelight-lexical.db", StringComparison.OrdinalIgnoreCase)).ToList();
+        Assert.IsTrue(database.Any(pack => pack.Language == "Русский"), "no Russian pack listed");
+        Assert.IsTrue(database.Any(pack => pack.Language == "Английский"), "no English pack listed");
+        Assert.IsTrue(database.All(pack => !string.IsNullOrWhiteSpace(pack.License)), "a pack is listed without its licence");
     }
 
     [TestMethod]

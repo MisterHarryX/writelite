@@ -141,7 +141,7 @@ public sealed class WriteLiteAppSettings
     public bool WriteAiEnabled { get; set; } = true;
 
     /// <summary>Lite | Standard | Quality | Auto. Standard prefers the live WriteAI server.</summary>
-    public string LocalAiProfile { get; set; } = "Standard";
+    public string LocalAiProfile { get; set; } = "Quality";
 
     /// <summary>OpenAI-compatible loopback base for the WriteAI server (no trailing slash).</summary>
     public string WriteAiEndpoint { get; set; } = WriteLiteDefaults.Model.QwenDefaultEndpoint;
@@ -222,5 +222,8 @@ public sealed class WriteLiteAppSettings
     public Dictionary<string, string> Shortcuts { get; set; } = [];
 
     // Schema for forward-compat. 4 renames the local-AI keys to WriteAI.
-    public int SchemaVersion { get; set; } = 4;
+    /// <summary>Where «Проверить обновления» reads the release manifest; null means the site's.</summary>
+    public string? UpdateFeedUrl { get; set; }
+
+    public int SchemaVersion { get; set; } = 5;
 }

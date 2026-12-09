@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 
 namespace WriteLite.Services.Settings;
@@ -22,7 +22,7 @@ public interface IWriteLiteSettingsStore
 
 public sealed class WriteLiteSettingsStore : IWriteLiteSettingsStore
 {
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 5;
 
     /// <summary>
     /// Persisted keys renamed in Phase 7, old name → new name.
@@ -184,6 +184,14 @@ public sealed class WriteLiteSettingsStore : IWriteLiteSettingsStore
             ApplyLegacyAiDefaults(settings);
         }
 
+        if (schemaVersion < 5 && string.Equals(settings.LocalAiProfile, "Standard", StringComparison.OrdinalIgnoreCase))
+        {
+            // Schema 5: the profile is no longer a setting people see, and the strongest one
+            // is the default. "Standard" was simply the old default, so it moves with it; a
+            // deliberate "Lite" (a weak machine) is left alone.
+            settings.LocalAiProfile = "Quality";
+        }
+
         if (schemaVersion < CurrentSchemaVersion)
         {
             // Re-serializing schema 2 strips retired external-provider fields.
@@ -253,7 +261,7 @@ public sealed class WriteLiteSettingsStore : IWriteLiteSettingsStore
     {
         s.LocalAiEnabled = true;
         s.PreferQwen = true;
-        s.LocalAiProfile = "Standard";
+        s.LocalAiProfile = "Quality";
         s.QwenEndpoint = WriteLiteDefaults.Model.QwenDefaultEndpoint;
         s.SchemaVersion = CurrentSchemaVersion;
     }
@@ -269,7 +277,7 @@ public sealed class WriteLiteSettingsStore : IWriteLiteSettingsStore
         s.AiMaxTextLength = Math.Clamp(s.AiMaxTextLength, WriteLiteDefaults.Debounce.AiMaxTextLengthClampMin, WriteLiteDefaults.Debounce.AiMaxTextLengthClampMax);
 
         var profile = (s.LocalAiProfile ?? string.Empty).Trim();
-        s.LocalAiProfile = KnownProfiles.Contains(profile) ? profile : "Standard";
+        s.LocalAiProfile = KnownProfiles.Contains(profile) ? profile : "Quality";
 
         var endpoint = (s.QwenEndpoint ?? string.Empty).Trim().TrimEnd('/');
         if (string.IsNullOrWhiteSpace(endpoint)

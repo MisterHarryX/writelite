@@ -23,45 +23,56 @@ namespace WriteLite.Views.Pages;
 /// </remarks>
 public partial class ReaderView
 {
-    private sealed record PageTheme(string Id, string Name, Color Paper, Color Ink);
+    /// <summary>A page theme: the desk around the page, the paper, and the ink.</summary>
+    private sealed record PageTheme(string Id, string Name, Color Desk, Color Paper, Color Ink, double Shadow);
 
     private static readonly PageTheme[] Themes =
     [
-        new("dark", "Тёмная", Color.FromRgb(0x0B, 0x0B, 0x0B), Color.FromRgb(0xE8, 0xE6, 0xE3)),
-        new("sepia", "Сепия", Color.FromRgb(0xF4, 0xEC, 0xD8), Color.FromRgb(0x3B, 0x2F, 0x22)),
-        new("light", "Светлая", Color.FromRgb(0xFB, 0xFB, 0xF9), Color.FromRgb(0x1D, 0x1D, 0x1F)),
-        new("night", "Ночь", Color.FromRgb(0x00, 0x00, 0x00), Color.FromRgb(0xA8, 0xA2, 0x9A)),
+        new("dark", "Тёмная", Color.FromRgb(0x0B, 0x0B, 0x0B), Color.FromRgb(0x17, 0x17, 0x16), Color.FromRgb(0xE4, 0xE1, 0xDC), 0.6),
+        new("sepia", "Сепия", Color.FromRgb(0xE2, 0xD6, 0xBA), Color.FromRgb(0xF6, 0xEE, 0xDB), Color.FromRgb(0x3B, 0x2F, 0x22), 0.22),
+        new("light", "Светлая", Color.FromRgb(0xE7, 0xE6, 0xE2), Color.FromRgb(0xFD, 0xFD, 0xFB), Color.FromRgb(0x1D, 0x1D, 0x1F), 0.18),
+        new("night", "Ночь", Color.FromRgb(0x00, 0x00, 0x00), Color.FromRgb(0x08, 0x08, 0x08), Color.FromRgb(0xA8, 0xA2, 0x9A), 0.6),
     ];
 
     private static readonly FontFamily SerifFace = new("Georgia, Cambria, Times New Roman");
 
     private int _searchFrom;
 
+    private static SolidColorBrush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
     /// <summary>Paints the page in the book's theme and face. Called after every typography change.</summary>
     private void ApplyComfort()
     {
         if (_project is null) return;
         var theme = Themes.FirstOrDefault(t => t.Id == _project.Typography.Theme) ?? Themes[0];
-        if (theme.Id == "dark")
-        {
-            CanvasScroll.SetResourceReference(BackgroundProperty, "WlBgBase");
-            Canvas.SetResourceReference(ForegroundProperty, "WlText");
-            if (_document is not null) _document.Flow.SetResourceReference(FlowDocument.ForegroundProperty, "WlText");
-        }
-        else
-        {
-            var paper = new SolidColorBrush(theme.Paper);
-            var ink = new SolidColorBrush(theme.Ink);
-            paper.Freeze();
-            ink.Freeze();
-            CanvasScroll.Background = paper;
-            Canvas.Foreground = ink;
-            if (_document is not null) _document.Flow.Foreground = ink;
-        }
+
+        var desk = Frozen(theme.Desk);
+        var paper = Frozen(theme.Paper);
+        var ink = Frozen(theme.Ink);
+
+        CanvasScroll.Background = desk;
+        PageSheet.Background = paper;
+        PageShadow.Background = paper;
+        PageShadowEffect.Opacity = theme.Shadow;
+        Canvas.Foreground = ink;
+        if (_document is not null) _document.Flow.Foreground = ink;
+
+        RunningTitle.Foreground = ink;
+        RunningChapter.Foreground = ink;
+        RunningRule.Background = ink;
+        FolioText.Foreground = ink;
+        FolioOf.Foreground = ink;
 
         var face = _project.Typography.Serif ? SerifFace : TryFindResource("WlFont") as FontFamily ?? new FontFamily("Segoe UI");
         Canvas.FontFamily = face;
         if (_document is not null) _document.Flow.FontFamily = face;
+        RunningTitle.FontFamily = SerifFace;
+        RunningChapter.FontFamily = SerifFace;
         SerifToggle.IsChecked = _project.Typography.Serif;
     }
 
@@ -172,30 +183,21 @@ public partial class ReaderView
         }
 
         _searchFrom = at + needle.Length;
+        GoToOffset(at, lead: true);
         if (_document.RangeFor(at, needle.Length) is { } range)
         {
             Canvas.Selection.Select(range.Start, range.End);
-            range.Start.Paragraph?.BringIntoView();
-            BringCharacterIntoView(range.Start);
         }
     }
 
-    private void BringCharacterIntoView(TextPointer pointer)
+    /// <summary>Opens the page holding an offset and records it as the reading position.</summary>
+    private void TurnToOffset(int offset)
     {
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
-        {
-            try
-            {
-                var rect = pointer.GetCharacterRect(LogicalDirection.Forward);
-                if (rect.IsEmpty) return;
-                var origin = Canvas.TranslatePoint(new System.Windows.Point(0, rect.Top), CanvasScroll);
-                CanvasScroll.ScrollToVerticalOffset(CanvasScroll.VerticalOffset + origin.Y - CanvasScroll.ViewportHeight / 3);
-            }
-            catch (InvalidOperationException)
-            {
-                // Layout not ready; the paragraph is already in view.
-            }
-        }));
+        if (_document is null || _project is null) return;
+        GoToOffset(offset, lead: false);
+        _project.Position = offset;
+        _project.Progress = ReadingAnchorResolver.Fraction(offset, _document.Length);
+        SaveSettings();
     }
 
     private static int CountOccurrences(string text, string needle)
@@ -243,24 +245,69 @@ public partial class ReaderView
                 Style = TryFindResource("WlMenuItem") as Style,
             };
             var offset = heading.Offset;
-            item.Click += (_, _) =>
-            {
-                var pointer = _document.PointerAt(offset);
-                pointer.Paragraph?.BringIntoView();
-                BringCharacterIntoView(pointer);
-            };
+            item.Click += (_, _) => TurnToOffset(offset);
             menu.Items.Add(item);
         }
 
         menu.IsOpen = true;
     }
 
+    /// <summary>
+    /// Ctrl+F searches; the arrow keys, Page Up/Down and Space turn pages, as in any e-reader.
+    /// </summary>
+    /// <remarks>
+    /// Only plain keys turn pages: Shift+arrows still extend a selection in the text, and a key
+    /// pressed in the page box or the search box belongs to that box.
+    /// </remarks>
     private void Reader_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && _document is not null)
         {
             OpenSearch();
             e.Handled = true;
+            return;
+        }
+
+        if (_document is null || Keyboard.Modifiers != ModifierKeys.None || e.OriginalSource is System.Windows.Controls.TextBox)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Right:
+            case Key.PageDown:
+            case Key.Space:
+                if (e.Key == Key.PageDown && CanvasScroll.VerticalOffset < CanvasScroll.ScrollableHeight - 1)
+                {
+                    CanvasScroll.PageDown();
+                }
+                else
+                {
+                    GoToNextPage();
+                }
+
+                e.Handled = true;
+                break;
+
+            case Key.Left:
+            case Key.PageUp:
+                if (e.Key == Key.PageUp && CanvasScroll.VerticalOffset > 1)
+                {
+                    CanvasScroll.PageUp();
+                }
+                else
+                {
+                    GoToPreviousPage();
+                }
+
+                e.Handled = true;
+                break;
+
+            case Key.Home when e.OriginalSource is not System.Windows.Controls.RichTextBox:
+                GoToPage(1);
+                e.Handled = true;
+                break;
         }
     }
 }

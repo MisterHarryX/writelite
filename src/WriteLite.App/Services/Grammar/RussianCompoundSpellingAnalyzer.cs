@@ -60,6 +60,7 @@ public sealed class RussianCompoundSpellingAnalyzer : GrammarAnalyzerBase
             if (UnboundWordAfterNe(text, token, next, issues)) continue;
             if (Particle(text, tokens, i, issues)) continue;
             if (PoAdverb(text, tokens, i, issues)) continue;
+            if (PrepositionAdverb(text, tokens, i, issues)) continue;
             if (Pol(text, tokens, i, issues)) continue;
             HyphenatedCompound(text, tokens, i, issues);
         }
@@ -217,6 +218,56 @@ public sealed class RussianCompoundSpellingAnalyzer : GrammarAnalyzerBase
         issues.Add(Hyphen(tokens[i].Start, original, replacement,
             $"«{candidate}» — наречие; наречия с приставкой «по-» на «-ому», «-ему», «-ски», «-ьи» пишутся через дефис.",
             "ru.spelling.po-adverb"));
+        return true;
+    }
+
+    /// <summary>
+    /// «в первые» → «впервые», «в двое» → «вдвое»: a preposition and an adjective or numeral that
+    /// together are an adverb in the dictionary, written apart.
+    /// </summary>
+    /// <remarks>
+    /// Only adjectives and numerals, never a noun: «в начале» and «вначале» are both right, and
+    /// only the sentence knows which was meant. And not when a noun or another modifier follows —
+    /// «в первые дни», «в двое суток» are the preposition with its phrase.
+    /// </remarks>
+    private bool PrepositionAdverb(string text, List<RussianToken> tokens, int i, ICollection<TextIssue> issues)
+    {
+        var preposition = tokens[i].Value.ToLowerInvariant();
+        if (preposition is not ("в" or "во" or "на" or "до" or "из" or "с" or "со")) return false;
+
+        var word = tokens[i + 1];
+        var lower = word.Value.ToLowerInvariant();
+        var info = _index.GetInfo(lower);
+        if (info.PartOfSpeech is not (RussianPartOfSpeech.AdjectiveFull or RussianPartOfSpeech.Numeral)) return false;
+
+        var merged = preposition + lower;
+        if (!_index.Contains(merged) || _index.GetInfo(merged).PartOfSpeech != RussianPartOfSpeech.Adverb) return false;
+
+        if (i + 2 < tokens.Count && SingleSpaceBetween(text, word, tokens[i + 2]))
+        {
+            var after = _index.GetInfo(tokens[i + 2].Value.ToLowerInvariant());
+            if (after.PartOfSpeech is RussianPartOfSpeech.Noun or RussianPartOfSpeech.AdjectiveFull
+                or RussianPartOfSpeech.ParticipleFull or RussianPartOfSpeech.Numeral or RussianPartOfSpeech.Pronoun)
+            {
+                return false;
+            }
+        }
+
+        var original = text[tokens[i].Start..word.End];
+        var replacement = RussianTokens.MatchLeadingCase(tokens[i].Value, merged);
+        issues.Add(new TextIssue(
+            tokens[i].Start,
+            original.Length,
+            original,
+            replacement,
+            "Наречие пишется слитно",
+            $"«{merged}» — наречие и пишется слитно. Раздельно — только когда дальше идёт существительное: «в первые дни».",
+            IssueCategory.Orthography,
+            IssueSeverity.Error,
+            CanApplyAutomatically: true,
+            RuleId: "ru.spelling.preposition-adverb",
+            LinguisticCategory: LinguisticIssueCategory.JoinedOrSeparateSpelling,
+            Confidence: 0.86));
         return true;
     }
 
