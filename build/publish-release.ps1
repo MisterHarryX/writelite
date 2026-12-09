@@ -29,8 +29,7 @@ param(
     [Parameter(Mandatory)] [string] $Notes,
     [string] $Repository = 'MisterHarryX/writelite',
     [string] $OutputRoot = 'E:\Programming\WriteLite-Release',
-    [switch] $SkipTests,
-    [switch] $Draft
+    [switch] $SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -103,10 +102,12 @@ $Notes
 "@
 [System.IO.File]::WriteAllText($notesFile, $body, (New-Object System.Text.UTF8Encoding $false))
 
-$releaseArgs = @('release', 'create', $Tag, '-R', $Repository, '--title', "WriteLite $Version", '--notes-file', $notesFile, '--latest')
-if ($Draft) { $releaseArgs += '--draft' }
-gh @releaseArgs @assets
-if ($LASTEXITCODE -ne 0) { Fail 'gh release create failed.' }
+# Draft first, each asset uploaded on its own with retries, published last (upload-release.ps1):
+# one dropped connection in a single `gh release create` used to delete the whole draft.
+$ordered = @($assets | Where-Object { $_ -like '*.zip' }) + @($assets | Where-Object { $_ -notlike '*.zip' -and $_ -notlike '*release-manifest.json' }) + @($assets | Where-Object { $_ -like '*release-manifest.json' })
+try {
+    & (Join-Path $PSScriptRoot 'upload-release.ps1') -Tag $Tag -Title "WriteLite $Version" -NotesFile $notesFile -Assets $ordered -Repository $Repository
+} catch { Fail $_.Exception.Message }
 
 Write-Host ''
 Write-Host "Published WriteLite $Version." -ForegroundColor Green
