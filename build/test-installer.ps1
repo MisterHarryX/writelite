@@ -4,9 +4,12 @@
     uninstalls it — without touching the real WriteLite installation.
 
 .DESCRIPTION
-    1. Serves the packed components over http://127.0.0.1:<port>/.
+    1. Serves the packed components over http://127.0.0.1:<port>/, with a copy of payload.ini
+       whose download URLs point at that server.
     2. Compiles a test build of installer\WriteLite.iss (/DTestBuild: own AppId and mutex, no
-       registry writes) whose download URLs point at that server.
+       registry writes, http://127.0.0.1 allowed) and points it at that payload.ini with
+       /PAYLOAD=. Nothing release-specific is compiled in: the setup is the same for every
+       release, which is what lets SmartScreen reputation accumulate.
     3. Installs it silently into a temporary folder and compares every installed file with the
        staging tree, byte for byte, by SHA-256.
     4. Runs the same installer again and checks that nothing is downloaded the second time —
@@ -33,28 +36,30 @@ New-Item -ItemType Directory -Force -Path $TestPayload, $TestDist | Out-Null
 
 function Fail([string] $Message) { Write-Host "FAIL: $Message" -ForegroundColor Red; exit 1 }
 
-# Same components, local URLs.
+# Same components, local URLs. Components reused from an earlier release keep their GitHub URL.
 $local = "http://127.0.0.1:$Port/"
-$iss = Get-Content (Join-Path $PayloadDir 'components.iss') -Raw -Encoding UTF8
-[System.IO.File]::WriteAllText((Join-Path $TestPayload 'components.iss'), $iss.Replace($PublishedBaseUrl, $local),
-    (New-Object System.Text.UTF8Encoding $true))
+$testIniName = 'payload.test.ini'
+$testIni = Join-Path $PayloadDir $testIniName
+$ini = [System.IO.File]::ReadAllText((Join-Path $PayloadDir 'payload.ini'))
+[System.IO.File]::WriteAllText($testIni, $ini.Replace($PublishedBaseUrl, $local), [System.Text.Encoding]::ASCII)
+$payloadUrl = "$local$testIniName"
 
 $server = Start-Process -FilePath python -ArgumentList @('-m', 'http.server', "$Port", '--bind', '127.0.0.1') `
     -WorkingDirectory $PayloadDir -PassThru -WindowStyle Hidden
 try {
     Start-Sleep -Seconds 1
 
-    & $InnoSetup '/DTestBuild=1' "/DAppVersion=$Version" "/DSourceDir=$Staging" "/DOutDir=$TestDist" `
-        "/DPayloadDir=$TestPayload" "/DAssetsDir=$(Join-Path $RepoRoot 'installer\assets')" `
+    & $InnoSetup '/DTestBuild=1' "/DOutDir=$TestDist" `
+        "/DAssetsDir=$(Join-Path $RepoRoot 'installer\assets')" `
         (Join-Path $RepoRoot 'installer\WriteLite.iss') | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail 'ISCC failed on the test build.' }
-    $setup = Join-Path $TestDist "WriteLite-Setup-$Version.exe"
+    $setup = Join-Path $TestDist 'WriteLite-Setup.exe'
     Write-Host ('setup: {0:N1} MB' -f ((Get-Item $setup).Length / 1MB))
 
     function Install([string] $Log) {
         $p = Start-Process -FilePath $setup -PassThru -Wait -ArgumentList @(
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$InstallDir",
-            '/TASKS=aimodel,translator', "/LOG=$Log")
+            '/TASKS=aimodel,translator', "/PAYLOAD=$payloadUrl", "/LOG=$Log")
         if ($p.ExitCode -ne 0) { Fail "setup exited with $($p.ExitCode); see $Log" }
     }
 
@@ -79,14 +84,21 @@ try {
     Write-Host "files: missing $missing, different $different, hashed $checked"
     if ($missing -gt 0 -or $different -gt 0) { Fail 'installed tree does not match staging.' }
 
-    $ini = Get-Content (Join-Path $InstallDir 'components.ini')
-    Write-Host ("components.ini: " + (($ini | Where-Object { $_ -match '=' }) -join ' | '))
+    $installedIni = Get-Content (Join-Path $InstallDir 'components.ini')
+    Write-Host ("components.ini: " + (($installedIni | Where-Object { $_ -match '=' }) -join ' | '))
+    if (-not (Select-String -Path (Join-Path $Work 'install-1.log') -Pattern "Installing WriteLite $Version" -SimpleMatch)) {
+        Fail "the setup did not report installing version $Version from payload.ini."
+    }
 
     # Second run: an update with nothing changed must download nothing.
     $timer.Restart()
     Install (Join-Path $Work 'install-2.log')
-    $downloads = Select-String -Path (Join-Path $Work 'install-2.log') -Pattern 'Downloading' -SimpleMatch
-    Write-Host ('second install: {0:N0} s, downloads: {1}' -f $timer.Elapsed.TotalSeconds, @($downloads).Count)
+    # payload.ini itself is fetched on every run; nothing else may be.
+    $downloads = Select-String -Path (Join-Path $Work 'install-2.log') -Pattern 'Downloading' -SimpleMatch |
+        Where-Object { $_.Line -notmatch 'payload[^\\/]*\.ini' }
+    $plan = Select-String -Path (Join-Path $Work 'install-2.log') -Pattern 'Components to install:' -SimpleMatch | Select-Object -Last 1
+    Write-Host ('second install: {0:N0} s, component downloads: {1}' -f $timer.Elapsed.TotalSeconds, @($downloads).Count)
+    if (-not $plan -or $plan.Line -notmatch 'Components to install:\s*$') { Fail "the second run planned components: $($plan.Line)" }
     if (@($downloads).Count -gt 0) { Fail 'an unchanged component was downloaded again.' }
 
     # Uninstall.
@@ -99,4 +111,5 @@ try {
 }
 finally {
     if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $testIni -ErrorAction SilentlyContinue
 }

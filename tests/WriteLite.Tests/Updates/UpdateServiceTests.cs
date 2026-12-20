@@ -81,6 +81,33 @@ public sealed class UpdateServiceTests
     }
 
     [TestMethod]
+    public void The_setup_2_manifest_with_one_unversioned_installer_is_offered()
+    {
+        // Since setup 2.0 every release ships the same WriteLite-Setup.exe and the manifest carries
+        // two more fields. The updater in 1.1.0 is this same code, so it must accept them as they are.
+        var json = $$"""
+            {
+              "schemaVersion": 2,
+              "product": "WriteLite",
+              "version": "1.1.1",
+              "downloads": [ { "id": "core", "sha256": "{{new string('0', 64)}}", "url": "https://example.test/c.zip" } ],
+              "artifacts": [
+                { "kind": "installer", "name": "WriteLite-Setup.exe", "sizeBytes": {{Installer.Length}},
+                  "sha256": "{{InstallerSha}}", "url": "https://github.com/MisterHarryX/writelite/releases/download/v1.1.1/WriteLite-Setup.exe",
+                  "setupVersion": "2.0.0", "setupSourceId": "1b6f47450b74cefc" }
+              ]
+            }
+            """;
+
+        var parsed = UpdateService.ParseManifest(json, out var error);
+
+        Assert.IsNotNull(parsed, error);
+        Assert.AreEqual(new Version(1, 1, 1), parsed.Version);
+        Assert.AreEqual("WriteLite-Setup.exe", parsed.FileName);
+        Assert.AreEqual(InstallerSha, parsed.Sha256);
+    }
+
+    [TestMethod]
     public void A_plain_http_feed_is_refused()
     {
         var service = new UpdateService(Serving(Manifest("9.0.0")), "http://example.test/release-manifest.json", new Version(1, 0, 0));

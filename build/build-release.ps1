@@ -7,7 +7,8 @@
     Produces, under -OutputRoot:
 
         staging\WriteLite-<version>\   the exact tree the installer packages
-        dist\WriteLite-Setup-<version>.exe
+        dist\WriteLite-Setup.exe       the same file for every release (see the installer step)
+        dist\payload.ini               what that setup downloads for this release
         dist\SHA256SUMS.txt
         dist\release-manifest.json
 
@@ -52,12 +53,15 @@ param(
     # Where the installer will be downloadable. WriteLite's «Проверить обновления» reads the
     # manifest from the site and downloads from this link, so it has to be filled in; {0} is
     # the version. The default is the repository's GitHub release asset.
-    [string] $DownloadUrlFormat = 'https://github.com/MisterHarryX/writelite/releases/download/v{0}/WriteLite-Setup-{0}.exe',
+    [string] $DownloadUrlFormat = 'https://github.com/MisterHarryX/writelite/releases/download/v{0}/WriteLite-Setup.exe',
     # Where the installer downloads its components from; {0} is the version.
     [string] $ComponentBaseUrlFormat = 'https://github.com/MisterHarryX/writelite/releases/download/v{0}/',
     # payload.json of the previous release (path or URL). Components whose content did not
     # change are then not re-packed or re-uploaded. Optional.
     [string] $PreviousPayload,
+    # release-manifest.json of the previous release (URL). When its setup was built from the
+    # same installer sources, that exact WriteLite-Setup.exe is reused. Optional.
+    [string] $PreviousManifest,
     # Short «what's new» text shown under «Доступна версия …» in the app. Optional.
     [string] $Notes
 )
@@ -266,19 +270,78 @@ if ($LASTEXITCODE -ne 0) { Fail 'Packing components failed.' }
 
 # -------------------------------------------------------------------- installer
 
-Step 'Compiling the online installer (Inno Setup)'
-& $InnoSetup `
-    "/DAppVersion=$Version" `
-    "/DSourceDir=$Staging" `
-    "/DOutDir=$Dist" `
-    "/DPayloadDir=$PayloadDir" `
-    "/DAssetsDir=$(Join-Path $RepoRoot 'installer\assets')" `
-    $IssFile
-if ($LASTEXITCODE -ne 0) { Fail 'ISCC failed.' }
+# WriteLite-Setup.exe carries nothing release-specific (it reads payload.ini at run time),
+# so it is the same file from release to release and SmartScreen's reputation for it can
+# accumulate. Compiling it again would give different bytes (Inno Setup stamps the build
+# time), so it is compiled only when what it is built from changes, and otherwise reused:
+# from the local cache, or from the previous release, which records its source id.
+function Get-SetupSourceId {
+    $inputs = @(Get-Item (Join-Path $RepoRoot 'installer\WriteLite.iss'), (Join-Path $RepoRoot 'installer\EULA.ru.txt'),
+        (Join-Path $RepoRoot 'assets\WriteLite.ico'))
+    $inputs += Get-ChildItem (Join-Path $RepoRoot 'installer\assets') -File | Sort-Object Name
+    $lines = foreach ($file in $inputs) {
+        $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+        if ($file.Extension -in '.iss', '.txt') {
+            # Line endings depend on the checkout, not on the content.
+            $text = [System.Text.Encoding]::UTF8.GetString($bytes).Replace("`r`n", "`n")
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+        }
+        $hash = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '')
+        "$($file.Name) $hash"
+    }
+    $lines += "iscc $((Get-Item $InnoSetup).VersionInfo.FileVersion)"
+    $joined = [System.Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))
+    return [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($joined)).Replace('-', '').Substring(0, 16).ToLowerInvariant()
+}
 
-$SetupName = "WriteLite-Setup-$Version.exe"
+$SetupName = 'WriteLite-Setup.exe'
 $Setup = Join-Path $Dist $SetupName
-if (-not (Test-Path $Setup)) { Fail "Installer not produced: $Setup" }
+$SetupVersion = [regex]::Match((Get-Content $IssFile -Raw), '#define\s+SetupVersion\s+"([^"]+)"').Groups[1].Value
+$SetupSourceId = Get-SetupSourceId
+$SetupCache = Join-Path $OutputRoot "setup\$SetupSourceId"
+$CachedSetup = Join-Path $SetupCache $SetupName
+New-Item -ItemType Directory -Force -Path $SetupCache | Out-Null
+
+Step "Online installer (setup $SetupVersion, source $SetupSourceId)"
+if (Test-Path $CachedSetup) {
+    Write-Host "    reusing $CachedSetup"
+}
+elseif ($PreviousManifest) {
+    try {
+        $previous = Invoke-RestMethod -Uri $PreviousManifest -TimeoutSec 60
+        $prevSetup = @($previous.artifacts | Where-Object { $_.kind -eq 'installer' }) | Select-Object -First 1
+        if ($prevSetup -and $prevSetup.PSObject.Properties['setupSourceId'] -and $prevSetup.setupSourceId -eq $SetupSourceId) {
+            $partial = "$CachedSetup.part"
+            Invoke-WebRequest -Uri $prevSetup.url -OutFile $partial -UseBasicParsing -TimeoutSec 300
+            if ((Get-FileHash $partial -Algorithm SHA256).Hash.ToLowerInvariant() -ne $prevSetup.sha256) {
+                Remove-Item $partial -Force
+                Write-Host '    the previous release''s setup does not match its manifest; compiling'
+            }
+            else {
+                Move-Item $partial $CachedSetup -Force
+                Write-Host "    reusing the setup of release $($previous.version)"
+            }
+        }
+        else {
+            Write-Host '    installer sources changed since the previous release; compiling a new setup'
+        }
+    }
+    catch {
+        Write-Host "    previous manifest unavailable ($($_.Exception.Message)); compiling"
+    }
+}
+
+if (-not (Test-Path $CachedSetup)) {
+    & $InnoSetup /Q `
+        "/DOutDir=$SetupCache" `
+        "/DAssetsDir=$(Join-Path $RepoRoot 'installer\assets')" `
+        $IssFile
+    if ($LASTEXITCODE -ne 0) { Fail 'ISCC failed.' }
+    if (-not (Test-Path $CachedSetup)) { Fail "Installer not produced: $CachedSetup" }
+    Write-Host "    compiled $CachedSetup"
+}
+Copy-Item $CachedSetup $Setup -Force
+Copy-Item (Join-Path $PayloadDir 'payload.ini') (Join-Path $Dist 'payload.ini') -Force
 
 # --------------------------------------------------------- checksums + manifest
 
@@ -287,7 +350,7 @@ $setupItem = Get-Item $Setup
 $setupHash = (Get-FileHash $Setup -Algorithm SHA256).Hash.ToLowerInvariant()
 $payload = Get-Content (Join-Path $PayloadDir 'payload.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 
-$sums = @("$setupHash  $SetupName")
+$sums = @("$setupHash  $SetupName", "$((Get-FileHash (Join-Path $Dist 'payload.ini') -Algorithm SHA256).Hash.ToLowerInvariant())  payload.ini")
 foreach ($component in $payload.components) {
     $sums += "$($component.sha256)  $($component.file)"
 }
@@ -331,6 +394,8 @@ $manifest = [ordered]@{
             sizeBytes = [int64]$setupItem.Length
             sha256    = $setupHash
             url       = ($DownloadUrlFormat -f $Version)
+            setupVersion  = $SetupVersion
+            setupSourceId = $SetupSourceId
         }
     )
 }

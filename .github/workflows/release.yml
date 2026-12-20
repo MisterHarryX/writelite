@@ -129,12 +129,21 @@ jobs:
           TAG="${{ github.event.inputs.tag }}"
           [ -n "$TAG" ] || TAG="${{ github.ref_name }}"
           VERSION="${TAG#v}"
-          SETUP="WriteLite-Setup-${VERSION}.exe"
 
-          echo "Release $TAG must carry $SETUP and SHA256SUMS.txt"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
             --json assets --jq '.assets[].name' > assets.txt
           cat assets.txt
+
+          # Since setup 2.0 every release ships the same WriteLite-Setup.exe; releases
+          # up to 1.1.0 carried a versioned name.
+          if grep -Fxq 'WriteLite-Setup.exe' assets.txt; then
+            SETUP='WriteLite-Setup.exe'
+            grep -Fxq 'payload.ini' assets.txt \
+              || { echo "::error::payload.ini is not attached to $TAG; the setup cannot install it"; exit 1; }
+          else
+            SETUP="WriteLite-Setup-${VERSION}.exe"
+          fi
+          echo "Release $TAG must carry $SETUP and SHA256SUMS.txt"
 
           grep -Fxq "$SETUP" assets.txt \
             || { echo "::error::$SETUP is not attached to $TAG"; exit 1; }

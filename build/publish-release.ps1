@@ -9,17 +9,20 @@
       2. Refuses to run on a dirty tree or a version that is already released.
       3. build-release.ps1: tests, publish, trimmed language engine, staging, download
          components (only those that changed since the previous release are packed),
-         online installer, release-manifest.json.
+         payload.ini, the online installer (the previous release's WriteLite-Setup.exe, byte
+         for byte, unless the installer's own sources changed), release-manifest.json.
       4. test-installer.ps1: installs the build from a local server, compares every file with
          staging, checks that a repeat install downloads nothing, uninstalls.
       5. Tags vX.Y.Z, pushes the branch and the tag.
       6. Creates the GitHub release with the installer, the changed components, payload.json,
-         release-manifest.json and SHA256SUMS.txt.
+         payload.ini, release-manifest.json and SHA256SUMS.txt.
 
     Nothing else has to be touched. The website reads release-manifest.json from the latest
     GitHub release (src/lib/release.ts in WriteLite.Web) and refreshes within ten minutes; the
-    app's «Проверить обновления» reads the site's /release-manifest.json and runs the new online
-    installer, which downloads only the components whose content changed.
+    app's «Проверить обновления» reads the site's /release-manifest.json and runs the online
+    installer, which reads payload.ini from the latest release and downloads only the components
+    whose content changed. https://github.com/<repo>/releases/latest/download/WriteLite-Setup.exe
+    is a permanent download link.
 
 .EXAMPLE
     .\build\publish-release.ps1 -Notes "Что нового: …"
@@ -54,8 +57,10 @@ if ($LASTEXITCODE -ne 0) { Fail 'GitHub CLI is not signed in (gh auth login).' }
 # The previous release's payload, so unchanged components are reused instead of re-uploaded.
 $previousTag = (gh release list -R $Repository --limit 1 --json tagName --jq '.[0].tagName' 2>$null)
 $previousPayload = $null
+$previousManifest = $null
 if ($previousTag) {
     $previousPayload = "https://github.com/$Repository/releases/download/$previousTag/payload.json"
+    $previousManifest = "https://github.com/$Repository/releases/download/$previousTag/release-manifest.json"
     Write-Host "    previous release $previousTag"
 }
 
@@ -63,6 +68,7 @@ Step 'Building'
 $buildArgs = @{ OutputRoot = $OutputRoot; Notes = $Notes }
 if ($SkipTests) { $buildArgs.SkipTests = $true }
 if ($previousPayload) { $buildArgs.PreviousPayload = $previousPayload }
+if ($previousManifest) { $buildArgs.PreviousManifest = $previousManifest }
 & (Join-Path $PSScriptRoot 'build-release.ps1') @buildArgs
 if ($LASTEXITCODE -ne 0) { Fail 'build-release.ps1 failed.' }
 
@@ -83,7 +89,8 @@ if ($LASTEXITCODE -ne 0) { Fail 'git push failed.' }
 
 Step 'Creating the GitHub release'
 $assets = @(
-    (Join-Path $Dist "WriteLite-Setup-$Version.exe"),
+    (Join-Path $Dist 'WriteLite-Setup.exe'),
+    (Join-Path $Dist 'payload.ini'),
     (Join-Path $Dist 'release-manifest.json'),
     (Join-Path $Dist 'SHA256SUMS.txt'),
     (Join-Path $PayloadDir 'payload.json')
@@ -96,7 +103,7 @@ $body = @"
 $Notes
 
 ### Установка
-Скачайте **WriteLite-Setup-$Version.exe** и запустите. Установщик загрузит компоненты из этого выпуска и проверит каждый по SHA-256; при обновлении скачиваются только изменившиеся части.
+Скачайте **WriteLite-Setup.exe** и запустите. Установщик загрузит компоненты последнего выпуска и проверит каждый по SHA-256; при обновлении скачиваются только изменившиеся части. Постоянная ссылка на установщик: https://github.com/$Repository/releases/latest/download/WriteLite-Setup.exe
 
 © 2026 Ставицкий Сергей Сергеевич. Исходный код — Apache License 2.0; пользовательское соглашение — docs/legal/EULA.ru.md.
 "@
