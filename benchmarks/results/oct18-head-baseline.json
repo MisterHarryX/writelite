@@ -1,5 +1,5 @@
 {
-  "Corpus": "C:\\Users\\USER\\AppData\\Local\\Temp\\claude\\E--Programming-DProjects-WriteLite-Starter\\38484393-fa1c-47f2-949e-c4df904452a7\\scratchpad\\wt-head\\ai\\data\\benchmark\\ru_frozen_v1.jsonl",
+  "Corpus": "ai/data/benchmark/ru_frozen_v1.jsonl",
   "CorpusSha256": "16adfd7c763d8c17c696040a90178a8e7e9c83f5d6d09f99eb017538ec91293d",
   "CorpusSha256Lf": "16adfd7c763d8c17c696040a90178a8e7e9c83f5d6d09f99eb017538ec91293d",
   "ItemCount": 841,

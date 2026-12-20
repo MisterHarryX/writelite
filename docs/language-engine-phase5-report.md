@@ -655,7 +655,6 @@ answers a single `Current.Name` request in **10,008 ms**:
 
 ```
       4 ms  pid=1632   explorer
-      1 ms  pid=11020  claude
   10008 ms  pid=13556  opera        <-- wedged provider
       0 ms  pid=16740  Telegram
       …
