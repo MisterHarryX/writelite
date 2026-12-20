@@ -9,7 +9,7 @@
 | Связь с правообладателем | writelitex@gmail.com |
 | Год создания | 2026 |
 | Официальный репозиторий | https://github.com/MisterHarryX/writelite |
-| Официальный сайт | https://writelite-web.vercel.app |
+| Официальный сайт | https://writelite.ru |
 
 ## Что принадлежит автору
 

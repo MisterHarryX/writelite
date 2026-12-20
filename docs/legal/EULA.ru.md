@@ -124,7 +124,7 @@ CC BY-SA 4.0 / CC BY 4.0). Они используются на условиях
 **Ставицкий Сергей Сергеевич** — автор и правообладатель программы WriteLite.
 
 Электронная почта для обращений: **writelitex@gmail.com**
-Официальный сайт: https://writelite-web.vercel.app
+Официальный сайт: https://writelite.ru
 Репозиторий: https://github.com/MisterHarryX/writelite
 
 © 2026 Ставицкий Сергей Сергеевич.

@@ -74,7 +74,7 @@
             <!-- Authorship, stated where every user can see it (see COPYRIGHT.md). -->
             <TextBlock Style="{DynamicResource WlCaption}" Foreground="{DynamicResource WlTextMuted}"
                        HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="560" Margin="0,18,0,0"
-                       Text="© 2026 Ставицкий Сергей Сергеевич — автор и правообладатель WriteLite.&#x0a;Исходный код — Apache License 2.0. Сторонние компоненты — по их лицензиям (THIRD_PARTY_NOTICES.txt в папке программы). Пользовательское соглашение — на сайте writelite-web.vercel.app/ru/terms." />
+                       Text="© 2026 Ставицкий Сергей Сергеевич — автор и правообладатель WriteLite.&#x0a;Исходный код — Apache License 2.0. Сторонние компоненты — по их лицензиям (THIRD_PARTY_NOTICES.txt в папке программы). Пользовательское соглашение — на сайте writelite.ru/ru/terms." />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -94,7 +94,7 @@ PublisherUrl: https://github.com/MisterHarryX
 PublisherSupportUrl: https://github.com/$Repository/issues
 Author: Ставицкий Сергей Сергеевич
 PackageName: WriteLite
-PackageUrl: https://writelite-web.vercel.app
+PackageUrl: https://writelite.ru
 License: Apache-2.0
 LicenseUrl: https://github.com/$Repository/blob/main/LICENSE
 Copyright: © 2026 Ставицкий Сергей Сергеевич
@@ -130,7 +130,7 @@ PackageLocale: ru-RU
 Publisher: Ставицкий Сергей Сергеевич
 Author: Ставицкий Сергей Сергеевич
 PackageName: WriteLite
-PackageUrl: https://writelite-web.vercel.app/ru
+PackageUrl: https://writelite.ru/ru
 License: Apache-2.0
 ShortDescription: Офлайн-проверка орфографии, пунктуации, грамматики и стиля русского текста в любом окне.
 Description: $(Yaml-Block @'

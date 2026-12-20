@@ -75,7 +75,7 @@
 #define AppName        "WriteLite"
 ; The author and rights holder (COPYRIGHT.md).
 #define AppPublisher   "Ставицкий Сергей Сергеевич"
-#define AppUrl         "https://writelite-web.vercel.app"
+#define AppUrl         "https://writelite.ru"
 #define AppExe         "WriteLite.exe"
 
 ; Must match WriteLiteAutostartService.RunValueName / RunKeyPath.

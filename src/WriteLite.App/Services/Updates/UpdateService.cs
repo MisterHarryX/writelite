@@ -49,6 +49,11 @@ public enum UpdateCheckOutcome
 public sealed class UpdateService
 {
     /// <summary>The manifest the site publishes next to its download page.</summary>
+    /// <remarks>
+    /// Deliberately the old vercel.app host, not writelite.ru: every build already installed polls
+    /// this address, and the site keeps serving the manifest there unredirected (next.config.ts).
+    /// Moving it would buy nothing and would tie updates to the custom domain staying paid.
+    /// </remarks>
     public const string DefaultFeedUrl = "https://writelite-web.vercel.app/release-manifest.json";
 
     private readonly HttpClient _http;

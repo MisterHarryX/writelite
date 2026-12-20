@@ -82,6 +82,6 @@
 
 Ставицкий Сергей Сергеевич — автор и правообладатель программы WriteLite.
 
-Электронная почта для обращений: writelitex@gmail.com Официальный сайт: https://writelite-web.vercel.app Репозиторий: https://github.com/MisterHarryX/writelite
+Электронная почта для обращений: writelitex@gmail.com Официальный сайт: https://writelite.ru Репозиторий: https://github.com/MisterHarryX/writelite
 
 © 2026 Ставицкий Сергей Сергеевич.

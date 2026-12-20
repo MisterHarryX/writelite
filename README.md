@@ -13,7 +13,7 @@
 
 <img src="https://img.shields.io/github/v/release/MisterHarryX/writelite?style=flat-square&label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=F26B0F" alt="Версия"> <img src="https://img.shields.io/badge/Windows-10_%C2%B7_11-2b2b2b?style=flat-square" alt="Windows 10 и 11"> <img src="https://img.shields.io/badge/%D1%86%D0%B5%D0%BD%D0%B0-%D0%B1%D0%B5%D1%81%D0%BF%D0%BB%D0%B0%D1%82%D0%BD%D0%BE-2b2b2b?style=flat-square" alt="Бесплатно"> <img src="https://img.shields.io/badge/%D0%B8%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B5%D1%82-%D0%BD%D0%B5_%D0%BD%D1%83%D0%B6%D0%B5%D0%BD-2b2b2b?style=flat-square" alt="Интернет не нужен">
 
-[Сайт](https://writelite-web.vercel.app/ru) · [Что нового](https://writelite-web.vercel.app/ru/changelog) · [Все версии](https://github.com/MisterHarryX/writelite/releases)
+[Сайт](https://writelite.ru/ru) · [Что нового](https://writelite.ru/ru/changelog) · [Все версии](https://github.com/MisterHarryX/writelite/releases)
 
 <br>
 

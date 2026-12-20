@@ -1,7 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!--
-        WriteLite palette — mirrors the CSS custom properties of writelite-web.vercel.app.
+        WriteLite palette — mirrors the CSS custom properties of writelite.ru.
         Warm near-black surfaces, warm white foreground, a single orange accent.
         Do not introduce cool greys, blues or additional hues here: every screen
         resolves its colour through these keys.

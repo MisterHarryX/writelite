@@ -16,7 +16,7 @@ public sealed record IssueUnderlineStyle(
 /// </summary>
 public static class IssueUnderlineTheme
 {
-    // One warm family, taken from the wavy marks on writelite-web.vercel.app.
+    // One warm family, taken from the wavy marks on writelite.ru.
     // Categories are told apart by warmth, not by hue jumps: a blue or green
     // underline would read as another product's spellchecker, and a rainbow of
     // error colours is exactly what the WriteLite visual language avoids.
