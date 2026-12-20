@@ -102,10 +102,10 @@ $notesFile = Join-Path $OutputRoot "release-notes-$Version.md"
 $body = @"
 $Notes
 
-### Установка
-Скачайте **WriteLite-Setup.exe** и запустите. Установщик загрузит компоненты последнего выпуска и проверит каждый по SHA-256; при обновлении скачиваются только изменившиеся части. Постоянная ссылка на установщик: https://github.com/$Repository/releases/latest/download/WriteLite-Setup.exe
+### Как установить
+Скачайте **[WriteLite-Setup.exe](https://github.com/$Repository/releases/latest/download/WriteLite-Setup.exe)** и запустите — установщик сам скачает и проверит всё нужное. Если Windows покажет предупреждение, нажмите «Подробнее» → «Выполнить в любом случае».
 
-© 2026 Ставицкий Сергей Сергеевич. Исходный код — Apache License 2.0; пользовательское соглашение — docs/legal/EULA.ru.md.
+Уже пользуетесь WriteLite? «Настройки» → «Обновления» → «Проверить обновления»: скачаются только изменившиеся части.
 "@
 [System.IO.File]::WriteAllText($notesFile, $body, (New-Object System.Text.UTF8Encoding $false))
 
